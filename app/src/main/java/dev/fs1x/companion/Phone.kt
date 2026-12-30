@@ -57,6 +57,7 @@ class AlarmReceiver : BroadcastReceiver() {
 /** Android forgets alarms after a restart, so they are set again here. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
+        if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         Store.reminders.toList().forEach { Alarms.set(c, it) }
         if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
     }

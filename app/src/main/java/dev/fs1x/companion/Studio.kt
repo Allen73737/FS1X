@@ -41,7 +41,7 @@ import kotlin.math.roundToInt
         Box(Modifier.fillMaxWidth(), Alignment.Center) { Box(Modifier.clip(RoundedCornerShape21).background(Color(0xFF191C1D)).padding(7.dp)) { WatchFace(if (aod) f.alwaysOn() else f, Modifier.height(230.dp), true) } }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Choice("Always-on", aod) { aod = !aod }; Quiet("Undo", undo.isNotEmpty()) { Store.pickFace(undo.removeAt(undo.lastIndex)); changedAt = 0 }; Go("Save") { Store.saveFace(if (Face.PRESETS.any { it.name == f.name }) f.copy(name = ("My " + f.name).take(18)).also(Store::pickFace) else f); note = "Saved on this phone" } }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 8.dp, bottom = 28.dp), Arrangement.spacedBy(10.dp)) {
-            if (aod) { val lit by produceState(0f, f) { delay(250); value = withContext(Dispatchers.Default) { FaceArt.lit(f.alwaysOn(), now()) } }
+            if (aod) { var lit by remember { mutableFloatStateOf(0f) }; LaunchedEffect(f) { delay(250); lit = withContext(Dispatchers.Default) { FaceArt.lit(f.alwaysOn(), now()) } }
                 Small("${"%.1f".format(lit)}% of the screen is lit. " + if (lit > 15) "That is over 15%, the usual limit. Try fewer lines or a thinner weight." else "That is under 15%, the usual limit for always-on.") }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Input(ask, "Describe a face", Modifier.weight(1f)) { ask = it }; if (ask.isBlank()) Quiet("Talk", !busy) { talk() } else Go("Make", !busy) { design(ask) } }
             if (note.isNotEmpty()) Small(note, Cream)

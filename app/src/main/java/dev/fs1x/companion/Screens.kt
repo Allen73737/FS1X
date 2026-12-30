@@ -108,7 +108,8 @@ import java.util.*
 }
 @Composable fun AppPicker(done: () -> Unit) {
     val c = LocalContext.current; var find by remember { mutableStateOf("") }
-    val all by produceState(emptyList<Pair<String, String>>()) { value = withContext(Dispatchers.IO) { val pm = c.packageManager
+    var all by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { val pm = c.packageManager
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }.filter { it.first != c.packageName }.sortedBy { it.second.lowercase() } } }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { IconButton(done) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Text("Choose apps", style = MaterialTheme.typography.headlineMedium) }
