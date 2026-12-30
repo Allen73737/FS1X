@@ -71,6 +71,8 @@ If so, an FS1 X app can watch the watch's replies while the Fastrack app is in u
 
 - Battery: FS1 X 1.0 read 80% from the watch with `AT+GBS?`. (Confirmed)
 - Notifications: the owner reported that an FS1 X test notification works. FS1 X posts a normal phone notification and Fastrack Smart World passes it on to the watch. (Confirmed by the owner)
+- Watch face: a 410x502 PNG of the FS1 X ribbon was installed with Fastrack Smart World (Watch faces, Custom, Select from Gallery). Fastrack adds the live time and date. The owner saw it on the watch. (Confirmed)
+- A photo face replaces the downloaded face on the watch. The Bluetooth transfer was recorded and is not decoded yet.
 - FS1 X sends no notification command itself. The Bluetooth command Fastrack uses is still unknown.
 
 ## Realtek information block (`d0ff`)
