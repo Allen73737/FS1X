@@ -7,6 +7,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,11 @@ import java.util.*
 object WatchProtocol {
     const val BATTERY = "AT+GBS?"
     private val ALLOWED = setOf(BATTERY)
+
+    /** Asks for today's readings. Read-only. The owner approved these exact 20 bytes on 30 December 2026. */
+    const val TODAY = "FFFF4247010001020000000000000000" + "0000FD74"
+    const val TODAY_REPLY = 0x8102
+    fun today(): ByteArray = TODAY.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
     /** Bytes for an allowed command. Anything else throws, so it can never reach the radio. */
     fun encode(command: String): ByteArray {
@@ -41,18 +47,27 @@ object WatchLink {
     private val MAIN = UUID.fromString("c2e6ffb0-e966-1000-8000-bef9c223df6a")
     private val TO_WATCH = UUID.fromString("c2e6ffb3-e966-1000-8000-bef9c223df6a")
     private val FROM_WATCH = UUID.fromString("c2e6ffb4-e966-1000-8000-bef9c223df6a")
+    private val DATA_TO_WATCH = UUID.fromString("c2e6ffb1-e966-1000-8000-bef9c223df6a")
+    private val DATA_FROM_WATCH = UUID.fromString("c2e6ffb2-e966-1000-8000-bef9c223df6a")
     private val CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
     private const val REFRESH_MS = 10 * 60_000L
 
     var state by mutableStateOf(Link.Off); private set
     var status by mutableStateOf("Not connected"); private set
     val log = mutableStateListOf<String>()
+    /** Kept in memory only, never saved or logged. */
+    var today by mutableStateOf<Readings?>(null); private set
+    var todayAt by mutableLongStateOf(0L); private set
+    var todayNote by mutableStateOf("Connect to read these from your watch."); private set
 
     private val ui = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
     private var answered = false
+    private var joiner = ReplyJoiner(WatchProtocol.TODAY_REPLY)
+    private var dataReady = false
     private val timeout = Runnable { if (state != Link.Ready) fail("Couldn’t connect. Force stop Fastrack Smart World, then try again.") }
     private val noAnswer = Runnable { if (!answered) { say("No battery answer after 8 seconds"); status = "Connected, but the watch didn’t answer" } }
+    private val noReadings = Runnable { say("No readings after 8 seconds"); todayNote = "The watch didn’t send its readings." }
     private val refresh = object : Runnable { override fun run() { askBattery(); ui.postDelayed(this, REFRESH_MS) } }
 
     fun connect(context: Context) {
@@ -78,6 +93,27 @@ object WatchLink {
         if (send(g, WatchProtocol.BATTERY)) ui.postDelayed(noAnswer, 8000) else say("Android could not send the question")
     }
 
+    /** Runs after the battery question has gone out, because Android allows one write at a time. */
+    private fun askToday() {
+        val g = gatt ?: return
+        if (state != Link.Ready || !dataReady) return
+        val c = g.getService(MAIN)?.getCharacteristic(DATA_TO_WATCH) ?: return
+        joiner = ReplyJoiner(WatchProtocol.TODAY_REPLY)
+        c.value = WatchProtocol.today()
+        c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        ui.removeCallbacks(noReadings); say("Sent the readings question")
+        if (g.writeCharacteristic(c)) ui.postDelayed(noReadings, 8000) else say("Android could not send the readings question")
+    }
+
+    /** Turns on replies from one channel. False if the watch doesn't have it or Android refuses. */
+    private fun listen(g: BluetoothGatt, id: UUID): Boolean {
+        val c = g.getService(MAIN)?.getCharacteristic(id) ?: return false
+        val d = c.getDescriptor(CCCD) ?: return false
+        if (!g.setCharacteristicNotification(c, true)) return false
+        d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+        return g.writeDescriptor(d)
+    }
+
     private fun send(g: BluetoothGatt, command: String): Boolean {
         val c = g.getService(MAIN)?.getCharacteristic(TO_WATCH) ?: return false
         c.value = WatchProtocol.encode(command)
@@ -101,16 +137,28 @@ object WatchLink {
             d.value = BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
             if (!g.writeDescriptor(d)) fail("Could not turn on replies from the watch")
         }
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = on(g) { say("Listening for replies, status $st"); ready() }
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, st: Int) = on(g) {
+            say("Listening for replies, status $st")
+            if (d.characteristic.uuid == DATA_FROM_WATCH) { dataReady = st == BluetoothGatt.GATT_SUCCESS; ready() }
+            else if (!listen(g, DATA_FROM_WATCH)) ready()
+        }
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = on(g) { if (c.uuid == TO_WATCH) askToday() }
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             val v = c.value?.clone() ?: return
-            on(g) { heard(String(v, Charsets.US_ASCII).replace("\u0000", "").trim()) }
+            if (c.uuid == DATA_FROM_WATCH) on(g) { heardData(v) }
+            else on(g) { heard(String(v, Charsets.US_ASCII).replace("\u0000", "").trim()) }
         }
     }
 
     private fun ready() {
         if (state == Link.Ready) return
         ui.removeCallbacks(timeout); state = Link.Ready; status = "Connected"; say("Ready"); ui.post(refresh)
+    }
+    private fun heardData(piece: ByteArray) {
+        val body = joiner.add(piece) ?: return
+        ui.removeCallbacks(noReadings); say("Watch: readings, ${body.size} bytes, battery byte ${body.getOrNull(92)}, filled at " + body.indices.filter { body[it] != 0.toByte() }.joinToString(","))
+        val r = Readings.decode(body)
+        if (r == null) todayNote = "The watch’s answer wasn’t in the expected form." else { today = r; todayAt = System.currentTimeMillis() }
     }
     private fun heard(reply: String) {
         say("Watch: " + WatchProtocol.safeName(reply))
@@ -120,7 +168,8 @@ object WatchLink {
     /** Runs on the screen thread and drops events from a link that is already closed. */
     private fun on(g: BluetoothGatt, r: () -> Unit) { ui.post { if (g === gatt) try { r() } catch (e: SecurityException) { fail("Allow Nearby devices for FS1 X in phone settings") } } }
     private fun fail(why: String) {
-        listOf(timeout, noAnswer, refresh).forEach(ui::removeCallbacks)
+        dataReady = false
+        listOf(timeout, noAnswer, noReadings, refresh).forEach(ui::removeCallbacks)
         val g = gatt; gatt = null; state = Link.Off; status = why
         try { g?.disconnect(); g?.close() } catch (_: SecurityException) { }
     }

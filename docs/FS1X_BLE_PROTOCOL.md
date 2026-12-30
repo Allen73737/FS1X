@@ -164,6 +164,44 @@ Layers are 48 bytes each from 0x430. Bytes 12-15 are x and y, 20-23 width and he
 Still unknown: the settings at 0x000, most of the 0x200 header, and whether the watch checks a face before using it.
 FS1 X has never sent a face file. Sending one needs the owner's yes first.
 
+## Commands found in the Fastrack app
+
+On 30 December 2026 the Fastrack Smart World app (6.51.0) was read on the laptop to learn how it talks to this watch.
+It uses the Fission wear SDK (`com.fission.wear.sdk.v2`). Its service IDs, header layout and checksum are the same as in our recording. (Matched)
+A command being in the app does not prove this watch supports it. Of these, FS1 X sends only `0102`, approved by the owner on 30 December 2026.
+
+Header bytes 6-7 are the command number. The reply uses the same number plus 0x8000. This corrects the earlier table, which called byte 6 "type".
+
+| Command | Purpose in the app | Confidence |
+|---|---|---|
+| `0101` | Hardware information | Seen in our recording, with its reply |
+| `0102` | Today's readings | Confirmed: this watch answers with 400 bytes |
+| `0110` | Daily reports between two times | From the app |
+| `0112` | Sleep reports | From the app |
+| `0180` | Heart rate history | From the app |
+| `0401` | App notification, 240 bytes | Seen in our recording |
+| `03F3` | Watch face file block | Seen in our recording |
+| `AT+TFD` | Find the watch | From the app |
+
+Reading today's values (`0102`), for `ffb1`: `FF FF 42 47 01 00 01 02 00 00 00 00 00 00 00 00 00 00 FD 74`.
+The reply comes on `ffb2` as a header, then pieces that each start with a 2-byte running total. (`0101` replies this way. Seen)
+
+Reply body, little-endian. Positions come from the app. Units are not known for certain.
+First tests on the watch, 30 December 2026: steps read 0, then 54 eight minutes later. (Matched, to be compared with the watch screen)
+Only bytes 0-4, 8, 12 and 20 held anything. Heart rate, oxygen and sleep were empty, so their positions are not checked.
+Byte 92 was 0 while `AT+GBS?` said 79, so this watch does not fill in the battery there.
+
+| Bytes | Meaning |
+|---|---|
+| 4-7 | Steps |
+| 8-11 | Calories |
+| 12-15 | Distance |
+| 26 | Heart rate |
+| 28, 29 | Highest and lowest heart rate |
+| 62 | Blood oxygen |
+| 92 | Battery in the app, empty on this watch |
+| 140, 141 | Sleep hours and minutes |
+
 ## Realtek information block (`d0ff`)
 
 `FFF1`: `0B 01 1D 00 80 01 00 F7 00 00 00 00 00`. The first byte is probably chip type 0x0B. (Guess)

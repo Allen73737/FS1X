@@ -80,7 +80,18 @@ import java.util.*
         }
         val events = if (Store.useCalendar) Agenda.today(c) else emptyList()
         if (events.isNotEmpty() || Store.reminders.isNotEmpty()) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }
-        Tile { Head("Steps, heart rate and sleep"); Small("Not available yet. The watch commands for these haven’t been decoded, so FS1 X shows nothing rather than guessing.") }
+        Tile {
+            Head("Today on your watch")
+            val r = WatchLink.today
+            if (r == null) Small(WatchLink.todayNote) else {
+                Text("%,d steps".format(r.steps), fontSize = 42.sp, fontWeight = FontWeight(250))
+                Text("Heart rate: " + (r.heartRate?.let { "$it bpm" } ?: "no reading"))
+                if (r.heartMin != null && r.heartMax != null) Small("Lowest ${r.heartMin}, highest ${r.heartMax}")
+                Text("Blood oxygen: " + (r.oxygen?.let { "$it%" } ?: "no reading"))
+                Text("Sleep: " + (r.sleepMinutes?.let { "${it / 60} h ${it % 60} min" } ?: "no reading"))
+                Small("Read ${dayClock(WatchLink.todayAt)}. Calories ${r.calories}, distance ${r.distance}: units not confirmed yet.")
+            }
+        }
         if (!Ai.ready()) Tile(onClick = settings) { Head("Set up AI"); Small("Add your own key to use summaries, the assistant, translation and AI faces.") }
         if (!Store.summariesOn) Tile(onClick = { go(1) }) { Head("Set up message summaries"); Small("Choose which apps FS1 X may read.") }
     }
@@ -269,7 +280,7 @@ import java.util.*
             Quiet("Notifications") { if (Build.VERSION.SDK_INT >= 33 && !Wrist.allowed(c)) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else c.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
-        Tile { Head("Watch log"); Small("FS1 X can send your watch one thing: the battery question, ${WatchProtocol.BATTERY}."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 1.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
+        Tile { Head("Watch log"); Small("FS1 X can send your watch two questions: battery and today’s readings. It can’t change anything on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 1.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
         Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of backups."); Quiet("Delete everything") { wipe = true } }
     }
     if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces and AI keys. It can’t be undone.") })

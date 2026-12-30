@@ -42,4 +42,36 @@ class LogicTest {
     @Test fun facesSurviveSaving() { Face.PRESETS.forEach { assertEquals(it, Face.clean(JSONObject(it.json().toString()))) } }
     @Test fun surpriseColoursAreValid() { repeat(200) { assertTrue(Face.surprise().all(Face::isHex)) } }
     @Test fun spokenMinutes() { assertEquals("o’clock", FaceArt.words(0)); assertEquals("oh five", FaceArt.words(5)); assertEquals("twelve", FaceArt.words(12)); assertEquals("forty\ntwo", FaceArt.words(42)); assertEquals("fifty", FaceArt.words(50)) }
+
+    private fun header(command: Int, length: Int): ByteArray {
+        val h = ByteArray(20); h[0] = -1; h[1] = -1; h[2] = 0x42; h[3] = 0x47; h[4] = 1
+        h[6] = (command shr 8).toByte(); h[7] = command.toByte(); h[8] = (length shr 8).toByte(); h[9] = length.toByte()
+        val sum = h.sumOf { it.toInt() and 0xFF }.inv() and 0xFFFF
+        h[18] = (sum shr 8).toByte(); h[19] = sum.toByte(); return h
+    }
+
+    @Test fun todayQuestionIsExactlyTheApprovedBytes() { assertArrayEquals(header(0x0102, 0), WatchProtocol.today()); assertEquals(20, WatchProtocol.today().size) }
+
+    @Test fun readingsDecode() {
+        val b = ByteArray(256)
+        b[4] = 0x39; b[5] = 0x30; b[8] = 0x2C; b[9] = 1; b[12] = 0x10; b[13] = 0x27
+        b[26] = 72; b[28] = 0x96.toByte(); b[29] = 55; b[62] = 97; b[140] = 7; b[141] = 30
+        assertEquals(Readings(12345, 300, 10000, 72, 150, 55, 97, 450), Readings.decode(b))
+        b[26] = 0; b[28] = -1; b[62] = 0; b[140] = 0; b[141] = 0
+        val none = Readings.decode(b)!!
+        assertNull(none.heartRate); assertNull(none.heartMax); assertNull(none.oxygen); assertNull(none.sleepMinutes)
+        assertNull(Readings.decode(ByteArray(100)))
+    }
+
+    @Test fun replyPiecesJoin() {
+        val body = ByteArray(256) { it.toByte() }
+        val first = byteArrayOf(0, 0xF2.toByte()) + body.copyOfRange(0, 242)
+        val second = byteArrayOf(1, 0) + body.copyOfRange(242, 256)
+        val j = ReplyJoiner(0x8102)
+        assertNull(j.add(header(0x8102, 256))); assertNull(j.add(first)); assertArrayEquals(body, j.add(second))
+        assertNull(j.add(header(0x8102, 256))); assertNull(j.add(second)); assertNull(j.add(first))
+        assertNull(j.add(header(0x8101, 256))); assertNull(j.add(first)); assertNull(j.add(second))
+        val broken = header(0x8102, 256); broken[19] = (broken[19] + 1).toByte()
+        assertNull(j.add(broken)); assertNull(j.add(first)); assertNull(j.add(second))
+    }
 }
