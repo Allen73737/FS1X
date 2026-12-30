@@ -17,7 +17,9 @@ import java.util.*
 /** The only things FS1 X may say to the watch. Adding one needs the owner's yes: see CLAUDE.md. */
 object WatchProtocol {
     const val BATTERY = "AT+GBS?"
-    private val ALLOWED = setOf(BATTERY)
+    /** Makes the watch call out so it can be found. Approved by the owner on 30 December 2026. */
+    const val FIND = "AT+TFD"
+    private val ALLOWED = setOf(BATTERY, FIND)
 
     /** Asks for today's readings. Read-only. The owner approved these exact 20 bytes on 30 December 2026. */
     const val TODAY = "FFFF4247010001020000000000000000" + "0000FD74"
@@ -63,6 +65,7 @@ object WatchLink {
     private val ui = Handler(Looper.getMainLooper())
     private var gatt: BluetoothGatt? = null
     private var answered = false
+    private var lastSent = ""
     private var joiner = ReplyJoiner(WatchProtocol.TODAY_REPLY)
     private var dataReady = false
     private val timeout = Runnable { if (state != Link.Ready) fail("Couldn’t connect. Force stop Fastrack Smart World, then try again.") }
@@ -93,6 +96,9 @@ object WatchLink {
         if (send(g, WatchProtocol.BATTERY)) ui.postDelayed(noAnswer, 8000) else say("Android could not send the question")
     }
 
+    /** One request per tap. Returns false if it could not be sent. */
+    fun find(): Boolean { val g = gatt ?: return false; return state == Link.Ready && send(g, WatchProtocol.FIND) }
+
     /** Runs after the battery question has gone out, because Android allows one write at a time. */
     private fun askToday() {
         val g = gatt ?: return
@@ -118,7 +124,7 @@ object WatchLink {
         val c = g.getService(MAIN)?.getCharacteristic(TO_WATCH) ?: return false
         c.value = WatchProtocol.encode(command)
         c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
-        say("Sent $command")
+        say("Sent $command"); lastSent = command
         return try { g.writeCharacteristic(c) } catch (e: SecurityException) { false }
     }
 
@@ -142,7 +148,7 @@ object WatchLink {
             if (d.characteristic.uuid == DATA_FROM_WATCH) { dataReady = st == BluetoothGatt.GATT_SUCCESS; ready() }
             else if (!listen(g, DATA_FROM_WATCH)) ready()
         }
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = on(g) { if (c.uuid == TO_WATCH) askToday() }
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = on(g) { if (c.uuid == TO_WATCH && lastSent == WatchProtocol.BATTERY) askToday() }
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             val v = c.value?.clone() ?: return
             if (c.uuid == DATA_FROM_WATCH) on(g) { heardData(v) }

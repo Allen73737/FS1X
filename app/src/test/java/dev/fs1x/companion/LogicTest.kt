@@ -50,6 +50,8 @@ class LogicTest {
         h[18] = (sum shr 8).toByte(); h[19] = sum.toByte(); return h
     }
 
+    @Test fun findIsExactlyTheApprovedBytes() { assertArrayEquals(byteArrayOf(0x41, 0x54, 0x2B, 0x54, 0x46, 0x44, 0), WatchProtocol.encode(WatchProtocol.FIND)) }
+
     @Test fun todayQuestionIsExactlyTheApprovedBytes() { assertArrayEquals(header(0x0102, 0), WatchProtocol.today()); assertEquals(20, WatchProtocol.today().size) }
 
     @Test fun readingsDecode() {

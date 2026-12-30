@@ -27,7 +27,7 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 
 These protect the owner's only watch. Do not relax them without the owner's clear agreement.
 
-1. Send only commands on an explicit allowlist in the code. Today that is `AT+GBS?` and the read-only readings question `0102`, approved by the owner on 30 December 2026.
+1. Send only commands on an explicit allowlist in the code. Today that is `AT+GBS?` the read-only readings question `0102`, and `AT+TFD` (find watch), both approved by the owner on 30 December 2026.
 2. Before adding a command, show the owner the exact bytes, the evidence for what it does, and the risk. Wait for a yes.
 3. Never send `AT+RST`, `AT+RES`, `AT+OFF`, an unbind command, or a guessed command. Never try commands in bulk.
 4. Never write to `FFD1`, `6387` or `6487`. Those are the Realtek update channels.

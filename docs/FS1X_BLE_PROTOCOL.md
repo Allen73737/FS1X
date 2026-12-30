@@ -168,7 +168,7 @@ FS1 X has never sent a face file. Sending one needs the owner's yes first.
 
 On 30 December 2026 the Fastrack Smart World app (6.51.0) was read on the laptop to learn how it talks to this watch.
 It uses the Fission wear SDK (`com.fission.wear.sdk.v2`). Its service IDs, header layout and checksum are the same as in our recording. (Matched)
-A command being in the app does not prove this watch supports it. Of these, FS1 X sends only `0102`, approved by the owner on 30 December 2026.
+A command being in the app does not prove this watch supports it. Of these, FS1 X sends only `0102` and `AT+TFD`, approved by the owner on 30 December 2026.
 
 Header bytes 6-7 are the command number. The reply uses the same number plus 0x8000. This corrects the earlier table, which called byte 6 "type".
 
@@ -181,7 +181,7 @@ Header bytes 6-7 are the command number. The reply uses the same number plus 0x8
 | `0180` | Heart rate history | From the app |
 | `0401` | App notification, 240 bytes | Seen in our recording |
 | `03F3` | Watch face file block | Seen in our recording |
-| `AT+TFD` | Find the watch | From the app |
+| `AT+TFD` | Find the watch | Confirmed that the watch repeats it back. Whether it buzzes is not checked yet |
 
 Reading today's values (`0102`), for `ffb1`: `FF FF 42 47 01 00 01 02 00 00 00 00 00 00 00 00 00 00 FD 74`.
 The reply comes on `ffb2` as a header, then pieces that each start with a 2-byte running total. (`0101` replies this way. Seen)
