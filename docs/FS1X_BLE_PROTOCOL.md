@@ -67,6 +67,12 @@ Other replies appeared on `ffb4` that FS1 X did not ask for:
 Likely cause: the Fastrack app reconnected in the background and shared the link. (Guess)
 If so, an FS1 X app can watch the watch's replies while the Fastrack app is in use. It cannot see what the Fastrack app sends.
 
+## FS1 X companion app, 30 December 2026
+
+- Battery: FS1 X 1.0 read 80% from the watch with `AT+GBS?`. (Confirmed)
+- Notifications: the owner reported that an FS1 X test notification works. FS1 X posts a normal phone notification and Fastrack Smart World passes it on to the watch. (Confirmed by the owner)
+- FS1 X sends no notification command itself. The Bluetooth command Fastrack uses is still unknown.
+
 ## Realtek information block (`d0ff`)
 
 `FFF1`: `0B 01 1D 00 80 01 00 F7 00 00 00 00 00`. The first byte is probably chip type 0x0B. (Guess)
