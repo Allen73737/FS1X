@@ -1,0 +1,907 @@
+FS1 X — INDEPENDENT AI-POWERED SMARTWATCH OPERATING SYSTEM
+
+Project Overview & Technical Vision — Version 2.4
+
+1. PROJECT INTRODUCTION
+
+FS1 X is an experimental hardware reverse-engineering, embedded software development and artificial intelligence project aimed at transforming the Fastrack Revoltt FS1 Pro smartwatch into a highly personalized, AI-powered wearable computing platform.
+
+The primary objective is to investigate whether the original proprietary smartwatch operating system can be replaced with a completely new, independently developed operating system designed specifically around the hardware capabilities and limitations of the Revoltt FS1 Pro.
+
+Rather than simply modifying existing watch faces or changing wallpapers, FS1 X aims to reimagine the entire smartwatch experience.
+
+The project will investigate the device's internal hardware, processor architecture, memory, firmware, bootloader, display controller, Bluetooth communication protocol and available hardware interfaces.
+
+Using the findings, we will attempt to develop a lightweight embedded operating system with a completely redesigned graphical interface, custom system services, personalized applications and an AI-powered companion ecosystem.
+
+The smartwatch will work alongside a dedicated Android application that handles computationally intensive tasks, cloud AI communication, data processing, synchronization and device management.
+
+The ultimate vision is to transform an inexpensive, commercially available smartwatch into an experimental independent wearable computing platform without requiring additional physical hardware.
+
+Core ambition: Replace the manufacturer's software ecosystem with our own, wherever the hardware technically permits.
+
+2. PROJECT VISION AND OBJECTIVES
+
+FS1 X is built around five major objectives.
+
+2.1 Complete Operating System Replacement
+
+The primary ambition is to investigate and, if possible, replace the original proprietary firmware with an independently developed operating system.
+
+The new operating system should provide:
+
+- Completely redesigned system interface.
+- Custom boot and startup experience.
+- Independent home screen and application launcher.
+- Custom notification management.
+- Personalized settings and quick controls.
+- Custom system navigation.
+- Custom animations, fonts and icons.
+- Independent background services.
+- Custom application framework.
+- Efficient memory and power management.
+
+The OS should be designed specifically for the Revoltt FS1 Pro rather than attempting to replicate a full Android or Wear OS environment.
+
+The intended result is a compact, lightweight embedded operating system that provides a premium smartwatch experience while respecting the device's actual hardware capabilities.
+
+2.2 AI-Powered Smartwatch Ecosystem
+
+A major distinguishing feature of FS1 X will be its integration with artificial intelligence.
+
+Instead of attempting to run large AI models directly on the smartwatch, the project will use a hybrid architecture in which the Android phone acts as the primary AI processing device.
+
+The smartwatch will function as an AI interaction terminal, allowing users to initiate requests, receive intelligent responses and access contextual information.
+
+Potential AI capabilities include:
+
+- Conversational AI assistant.
+- Voice-based question answering.
+- AI-powered notification summarization.
+- Personalized daily briefings.
+- Intelligent reminders.
+- Context-aware suggestions.
+- Activity and health-data interpretation.
+- Smart scheduling assistance.
+- AI-generated responses to supported notifications.
+- Personalized information retrieval.
+
+The system will support different AI providers through a modular integration layer, potentially including Groq, Google Gemini and OpenRouter.
+
+This will prevent FS1 X from becoming dependent on a single AI provider.
+
+2.3 Independent Companion Application
+
+The project will develop a completely independent Android application to replace Fastrack Smart World's role wherever possible.
+
+The application will act as the central management system for the smartwatch.
+
+It will provide:
+
+- Watch pairing and connection management.
+- Bluetooth communication.
+- Device configuration.
+- Watch-face management.
+- AI assistant configuration.
+- Notification synchronization.
+- Personalization settings.
+- Data synchronization.
+- Firmware management, if a safe supported mechanism is discovered.
+- Diagnostics and device monitoring.
+
+The application should have its own identity, design language and architecture.
+
+It should not depend on Fastrack Smart World for its normal operation once the required communication protocol and device capabilities have been understood.
+
+2.4 Maximum Hardware Utilization
+
+The project will investigate every accessible hardware component and determine how it can be used independently.
+
+Potential components include:
+
+- Display and graphics controller.
+- Touchscreen controller.
+- Physical crown or button.
+- Microphone.
+- Speaker.
+- Accelerometer.
+- Heart-rate sensor.
+- SpO2 sensor.
+- Battery and charging circuitry.
+- Bluetooth radio.
+- Internal flash storage.
+- Processor and RAM.
+
+Not every component is guaranteed to be accessible to custom software. Hardware access will depend on the actual chipset, firmware architecture and available drivers.
+
+2.5 Performance Optimization
+
+The FS1 X operating system must be lightweight.
+
+The objective is not to create the most visually complicated smartwatch interface possible at the expense of performance.
+
+Instead, the platform should prioritize:
+
+- Minimal RAM consumption.
+- Low storage requirements.
+- Fast boot time.
+- Responsive touchscreen interactions.
+- Efficient background processing.
+- Optimized Bluetooth communication.
+- Low battery consumption.
+- Stable operation.
+- Minimal unnecessary animations.
+- Graceful offline operation.
+
+3. OVERALL SYSTEM ARCHITECTURE
+
+FS1 X will consist of three primary components.
+
+Component 1: FS1 X Operating System
+
+This is the core component installed on the smartwatch, if hardware compatibility and a viable flashing method are established.
+
+It will manage the device's hardware, user interface, applications, input handling, notifications and communication.
+
+Component 2: FS1 X Companion
+
+This is the Android application installed on the user's phone.
+
+It will act as the bridge between the smartwatch and the wider digital ecosystem.
+
+Component 3: FS1 X Cloud Intelligence
+
+This layer will provide access to external AI models and optional cloud services.
+
+The architecture will be provider-independent, allowing different AI models to be selected or switched without modifying the smartwatch operating system.
+
+4. CUSTOM OPERATING SYSTEM ARCHITECTURE
+
+The operating system will be modular, with clearly separated system components.
+
+4.1 Bootloader and Startup System
+
+The bootloader is responsible for initiating the device and loading the operating system.
+
+Proposed capabilities:
+
+- Hardware initialization.
+- Memory initialization.
+- Firmware verification where applicable.
+- Operating system loading.
+- Recovery mechanism.
+- Firmware version identification.
+
+The first investigation will determine whether the existing bootloader is accessible, replaceable or restricted by cryptographic verification.
+
+4.2 Kernel and Embedded Runtime
+
+The kernel or runtime will provide the foundation for operating-system execution.
+
+Potential technologies:
+
+- Zephyr RTOS: Lightweight embedded operating system.
+- FreeRTOS: Real-time task scheduling.
+- Bare-metal C/C++: Direct hardware control.
+- Rust Embedded: Memory-safe embedded development.
+
+Zephyr is the initial candidate, not a confirmed selection. Processor compatibility and driver availability will determine the final choice.
+
+4.3 Hardware Abstraction Layer
+
+The Hardware Abstraction Layer (HAL) will separate hardware-specific implementation from higher-level operating-system functionality.
+
+It will provide standardized interfaces for:
+
+- Display.
+- Touch input.
+- Physical buttons and crown.
+- Bluetooth.
+- Sensors.
+- Audio.
+- Storage.
+- Battery monitoring.
+- Power management.
+
+4.4 System Services
+
+System services will provide reusable functionality to the user interface and applications.
+
+Planned services:
+
+- Notification service.
+- Bluetooth service.
+- Clock and timer service.
+- Sensor service.
+- Power management.
+- Application management.
+- Settings service.
+- Data synchronization.
+- AI communication service.
+
+4.5 Graphical User Interface
+
+The GUI will be one of the most visible changes.
+
+The interface should be designed around the actual display resolution, touch capabilities and rendering performance.
+
+Potential technologies:
+
+- LVGL for embedded graphics.
+- Custom C/C++ rendering components.
+- Hardware-accelerated graphics, if supported.
+
+The design should support efficient transitions, lightweight animations, custom typography and responsive interaction.
+
+5. PROPOSED USER INTERFACE AND EXPERIENCE
+
+The FS1 X interface should have a distinct visual identity instead of looking like a modified Fastrack interface.
+
+Home Screen
+
+The home screen will act as the primary dashboard.
+
+Potential elements:
+
+- Time and date.
+- Battery percentage.
+- Bluetooth connection status.
+- Weather.
+- Activity summary.
+- Quick AI assistant access.
+- Customizable widgets.
+
+Application Launcher
+
+A redesigned launcher will provide access to supported functions and custom applications.
+
+Potential applications:
+
+- AI Assistant.
+- Health Dashboard.
+- Weather.
+- Notifications.
+- Music Controls.
+- Stopwatch.
+- Timer.
+- Calendar.
+- Voice Notes.
+- Settings.
+
+Notification Centre
+
+A dedicated notification system could provide:
+
+- Incoming notification display.
+- App-specific notification controls.
+- Message previews.
+- AI-generated summaries.
+- Priority notification filtering.
+- Supported quick responses.
+
+Settings
+
+The settings interface will be entirely redesigned, including:
+
+- Display settings.
+- Watch-face configuration.
+- Connectivity.
+- Sound and vibration.
+- Battery management.
+- Personalization.
+- AI settings.
+- Device information.
+
+Personalization Engine
+
+The system should support multiple visual themes, custom watch faces, configurable layouts and user-defined preferences.
+
+6. AI INTEGRATION AND INTELLIGENT FEATURES
+
+The AI subsystem will be designed as a modular service rather than a single chatbot.
+
+AI Assistant
+
+The assistant will support conversational interaction through the watch, subject to microphone and speaker accessibility.
+
+Potential interactions:
+
+- Asking general questions.
+- Requesting explanations.
+- Setting reminders.
+- Retrieving information.
+- Getting daily summaries.
+- Accessing personal schedules.
+
+Intelligent Notifications
+
+The phone will receive notifications and optionally process them before synchronizing relevant information to the watch.
+
+For example, an incoming long message could be summarized into a few lines instead of requiring the user to read the entire message.
+
+Context-Aware Intelligence
+
+The companion app could combine permitted information such as:
+
+- Calendar events.
+- Time and date.
+- Weather.
+- Activity readings.
+- User-configured reminders.
+- Device status.
+
+The AI engine could use this context to provide relevant suggestions.
+
+Personalized Health Insights
+
+Where sensor access and measurement accuracy permit, FS1 X could analyze activity and health-related readings.
+
+It could provide trends, activity summaries and general wellness observations.
+
+The system must not present consumer smartwatch measurements as medical diagnoses.
+
+AI Provider Abstraction
+
+A provider-independent interface will allow different services to be integrated.
+
+Potential providers:
+
+- Groq.
+- Google Gemini.
+- OpenRouter.
+- Future AI providers.
+
+API keys should be stored securely on the Android side, never embedded in watch firmware.
+
+ADVANCED FEATURE SET
+
+Each feature carries one tag showing the least it needs:
+
+[A] Phone app: can start with the original firmware, using notifications on the watch.
+[B] Watch link: needs the Bluetooth protocol decoded, or watch controls, microphone or sensor data that we can read.
+[C] Custom firmware: needs our own code running on the watch.
+
+Tags are estimates until the chipset is confirmed.
+
+Second Mind
+
+- Second Brain [A]: Save any thought by voice and ask for it weeks later.
+- Lecture Mode [A]: The phone records a class with permission, then returns key points, deadlines and a quiz.
+- Memory Drip [A]: Turns saved notes into one-question quizzes, spaced through the day.
+- Promise Keeper [A]: Notices when a message says "I'll send it tomorrow" and offers a reminder.
+- People Memory [A]: Before a meeting, shows what you last discussed, from notes you saved yourself.
+- Time Machine [A]: Ask "What was I doing last Friday?" and see a private timeline of your day.
+
+AI Powers
+
+- Live Translator [A]: The phone listens and the translation appears on the wrist.
+- AI Eyes [A]: Take a photo with the phone and read the answer on the watch. Using the watch as the shutter is [B].
+- Council Mode [A]: Several AI models answer the same question. The watch shows where they agree and disagree.
+- Agent Tasks [A]: Give a longer research job and get a buzz when the result is ready.
+- Practice Partner [A]: Rehearse an interview, viva or language conversation and get feedback.
+- Apps on Demand [C]: Describe a small app and the AI assembles it from ready-made blocks that FS1 X can draw. This is the proposed signature feature.
+- Faces on Demand [B]: Describe a mood and the AI designs a matching watch face.
+
+Control Everything
+
+- One-tap Missions [A]: "Study" silences the phone, starts a timer and plays focus music. Starting one from the watch is [B].
+- PC Command Centre [B]: Lock the computer, control slides and media, or run approved scripts.
+- Home Control [B]: Lights, fans and plugs through a supported smart-home service.
+- Silent Prompter [B]: Presentation notes scroll on the wrist, with a buzz when time is running over.
+- Air Gestures [C]: Flick the wrist to skip a song, reject a call or change a slide.
+- Tap Codes [C]: Tap a secret rhythm on the watch to trigger any action.
+- Wrist Code Language [C]: Custom vibration patterns show who messaged and how urgent it is.
+
+Developer Command Centre
+
+The watch is a remote for coding agents such as Claude Code and Google Antigravity. The agents run on a computer or in the cloud. The watch never runs the tools or edits code itself.
+
+- Agent Alerts [A]: The official phone apps can notify when an agent finishes or needs input. Those notifications can be mirrored to the watch.
+- Agent Dashboard [B]: See which agents are working, waiting or finished, with progress and change counts.
+- Wrist Approval [B]: Read the exact command, then approve or deny it.
+- Voice Tasks [B]: Speak a task such as "fix the failing tests" and choose which agent gets it.
+- Emergency Stop [B]: Stop a running agent from the wrist.
+- Build and Test Pulse [C]: Different vibrations for passed, failed and waiting.
+
+Connection plan: a small bridge program on the computer listens to each tool's hooks, sends a short summary to the FS1 X phone app, and returns the user's answer. Each tool's current documentation must be checked before building.
+
+Safety rules for coding agents:
+
+- Never use a mode that skips all permission checks.
+- Show the full command. If it does not fit on the watch, it cannot be approved there.
+- Block deletes, forced pushes, deployments and secret files from wrist approval. These need the computer.
+- No answer means no approval.
+- Pair devices securely, encrypt the connection and allow a lost watch or phone to be removed.
+
+Predict and Protect
+
+- Day Autopilot [A]: Spots clashes, says when to leave and suggests a new plan when something changes.
+- Energy Forecast [B]: Uses sleep, heart rate and activity to suggest when to study, train or rest. A rough guide, not medical advice.
+- Left-behind Alert [C]: The watch buzzes when it loses the phone's signal.
+- SOS [B]: Hold a button to call a chosen contact and send live location. A backup only, because it depends on the phone.
+- Safe Arrival [A]: Tells a chosen contact when you reach home, or if you are late and do not respond.
+- Quiet Escape [B]: Trigger a pretend incoming call to leave an awkward situation.
+- Smart Wake [C]: Wakes you with vibration when you stir, within a time window you choose.
+
+Play and Identity
+
+- Living Companion [C]: A small character of light that grows with your steps, sleep and study streaks.
+- Real-life Quests [A]: Daily goals become missions with levels and rewards.
+- Rhythm Coach [B]: Vibrates a steady beat for running, breathing or music practice.
+- Watch-to-watch Touch [C]: Send a friend with FS1 X a pulse or a drawing.
+- Year in Light [A]: The year's activity becomes one unique piece of ribbon art.
+
+Personalization Upgrades
+
+- Ribbon Designer: Shape, thickness, speed, glow and colour, or a unique ribbon generated from a name.
+- Face Builder: Place the time, date, steps and weather anywhere.
+- Modes: Class, Gym, Sleep and Weekend, each with its own face, colours, apps and alerts.
+- Custom Controls: Choose what the crown, taps, holds and swipes do.
+- Living Face: The ribbon responds to heart rate, steps and time of day.
+- Custom Startup: A name or logo drawn in light.
+
+On the watch itself these need [C]. Simple versions may be possible as watch faces with [B].
+
+Voice for Everything
+
+- Every screen, setting and app action has a spoken command.
+- Simple commands such as "timer 10 minutes" or "next face" run instantly without AI.
+- Voice starts from a button or double tap. Always-listening is a later goal.
+- Touch always works as a backup. Risky actions still need a tap.
+
+AI Designer
+
+- The user describes a face or interface. The AI returns a design made of named settings, never program code.
+- FS1 X checks every value against safe limits before applying it, and every change can be undone.
+- The same design format is used by the prototype, the phone app and the future watch renderer.
+- On the original firmware, designs can reach the watch only if its watch-face format and transfer method are decoded [B]. Live changes on the watch need custom firmware [C].
+
+Watch Face Typography
+
+- A built-in type library covering clean, serif, condensed, dot-matrix, neon, handwritten and Devanagari styles.
+- Separate control of hour and minute weight, size and colour, plus letter gap, line gap, stretch, slant and tilt.
+- Number fills: solid, gradient, outline, and window, where the light shows only through the digits.
+- Digit widths are measured for each font so numbers are evenly spaced.
+- On the watch, include only the characters a face needs. Check every font licence before shipping it.
+
+Always-on Display
+
+- The always-on display is its own design with its own type, light, colours and widgets. By default it is made automatically from the current watch face.
+- Keep lit pixels under 15% of the screen, matching common platform guidance, and show the user a live meter.
+- Shift the picture by a few pixels each minute to reduce uneven screen wear.
+- Options: brightness, still or slow light, red night colours and fully off.
+- On the real watch, redraw once a minute where possible and stop moving light when the battery is low.
+- Needs custom firmware [C], unless the original firmware's watch-face format supports an always-on layer.
+
+AI Access Without an API Key
+
+- Coding tasks: run the official Claude Code or Codex program on the user's own computer, signed in by the user with their own plan.
+- Never collect or reuse the login of a Claude or ChatGPT account inside the FS1 X app.
+- ChatGPT plans can work in other apps only through OpenAI's own sign-in program, which has its own conditions.
+- General assistant: use a provider that offers an official free or paid API tier, with the key stored securely on the phone.
+- Provider rules change. Check them before each release.
+
+Feature Match with Apple Watch and Galaxy Watch
+
+Checked in December 2026 against watchOS 27 and One UI 9 Watch feature lists. This covers their main features, not every setting. FS1 X builds its own version of each idea and does not copy their design, names or code. Tags [A], [B] and [C] have the same meaning as above.
+
+Can Be Matched
+
+- Calls from the wrist: the original firmware already supports Bluetooth calling. An FS1 X call screen is [C].
+- Notifications [A], quick replies [B]
+- AI assistant with voice [A], using the watch microphone [B]
+- AI summaries, smart replies and proactive suggestions [A]
+- Translation [A]
+- Music and media controls [B]
+- Phone camera remote with timer [B]
+- Find my phone [B], find my watch [B]
+- Weather, calendar, reminders, notes and to-do lists [A], full watch apps [C]
+- Alarms, timers, stopwatch and world clock [C]. Basic versions exist in the original firmware.
+- Calculator, torch and voice memo control [C]
+- Steps, activity goals, movement reminders and streaks [B]
+- Workout modes with heart-rate zones [B]
+- Breathing sessions [C]
+- Sleep duration history and bedtime guidance [B]
+- Always-on display, custom faces and widgets [C]. Preset faces may be possible with [B].
+- App grid with suggested apps, and a stack of timely cards [C]
+- Focus modes, theatre mode, water lock and low-power mode [C]
+- Smart-home control [B]
+- QR passes and tickets shown on screen [B]
+- Turn-by-turn directions sent from the phone [B]
+
+Can Be Approximated
+
+- Outdoor routes, pace and distance: use the phone's GPS, so the phone must be carried.
+- Running coach and AI workout partner: the phone creates plans and speaks through earphones.
+- Energy, readiness and training load scores: rough estimates from sleep, heart rate and activity.
+- Sleep stages, stress and overnight trends: only as good as the sensor data FS1 X can read.
+- Blood oxygen: spot checks from the existing sensor, for general wellness only.
+- Cycle tracking: a private log on the phone, without temperature-based estimates.
+- Noise level checks: use the phone's microphone.
+- Wrist gestures: possible with the accelerometer and custom firmware [C], but less precise.
+- Automatic workout detection: basic walking and running only.
+- SOS and safe arrival: depend on the phone being nearby, charged and connected.
+- Offline music: only if spare storage and Bluetooth audio output prove to be available.
+- Smart wake: possible with custom firmware [C], with limited accuracy.
+
+Not Supported by the Known Hardware
+
+- ECG: needs dedicated electrodes.
+- Body composition: needs dedicated electrodes.
+- Blood pressure, vascular load, antioxidant index and sleep apnoea detection: need suitable sensors, validated methods and, for medical claims, regulatory approval.
+- High and low heart-rhythm alerts as a medical feature: need clinical validation.
+- Skin temperature: no such sensor is listed.
+- Tap-to-pay, transit cards and digital keys: no NFC is listed.
+- Built-in GPS, mobile data and Wi-Fi: not listed as present.
+- Calls or streaming without the phone.
+- Precise finding by direction: no ultra-wideband radio is listed.
+- Compass, altimeter, depth gauge and dive features: no such sensors are listed.
+- Large app stores or AI models running on the watch.
+
+Fall and crash detection are deliberately left out. A basic accelerometer could guess at a fall, but an unreliable alert could give false confidence.
+
+The hardware list comes from public spec sheets. Update this section after the watch's chip and sensors are identified.
+
+Rules for Powerful Features
+
+- Ask before sending messages, calling people, sharing location or deleting anything. SOS and Safe Arrival are the exceptions: the user approves their contacts and actions in advance.
+- Never make payments automatically.
+- Record other people only with their permission, with a visible recording sign.
+- Keep memories and timelines on the phone by default, with a clear delete option.
+- Say when a request will be sent to a cloud AI provider.
+- Every feature must fail safely when the phone or internet is unavailable.
+
+Build Order
+
+1. Release 1, phone app [A]: Agent Alerts, Second Brain, Missions, Day Autopilot, Live Translator, AI Eyes.
+2. Release 2, watch link [B]: Agent Dashboard, Wrist Approval, Voice Tasks, Watch controls, PC Command Centre, Silent Prompter, Faces on Demand, SOS.
+3. Release 3, custom firmware [C]: Apps on Demand, Air Gestures, Living Companion, Tap Codes, full personalization.
+
+7. INDEPENDENT ANDROID COMPANION APPLICATION
+
+The companion application will be a major development component in its own right.
+
+Proposed Modules
+
+Device Dashboard
+
+- Connection and battery status.
+- Device information.
+- Synchronization status.
+
+Bluetooth Manager
+
+- Pairing.
+- Connection management.
+- Data exchange.
+- Protocol handling.
+
+Watch-face Studio
+
+- Custom watch-face creation.
+- Personalization.
+- Watch-face synchronization, if supported.
+
+AI Assistant
+
+- AI provider integration.
+- Voice interaction.
+- Conversation management.
+
+Notification Manager
+
+- Notification synchronization.
+- Notification filtering.
+- AI summarization.
+
+Health Module
+
+- Sensor data.
+- Activity history.
+- Personal insights.
+
+Personalization
+
+- Themes.
+- Interface settings.
+- User preferences.
+
+Firmware Manager
+
+- Firmware operations, if supported.
+- Version management.
+- Recovery functionality, if available.
+
+Diagnostics
+
+- Device logs.
+- Bluetooth diagnostics.
+- Connectivity testing.
+
+Proposed Android Technology Stack
+
+- Kotlin.
+- Jetpack Compose.
+- Android BLE APIs.
+- Room Database.
+- WorkManager where appropriate.
+- Retrofit or Ktor for API communication.
+- Secure local credential storage.
+
+8. BLUETOOTH COMMUNICATION AND REVERSE ENGINEERING
+
+One of the most technically challenging parts of the project will be discovering how the original watch communicates with its companion application.
+
+We will investigate:
+
+- BLE advertising packets.
+- GATT services.
+- Characteristics and descriptors.
+- Device identification.
+- Authentication and pairing.
+- Data synchronization.
+- Watch-face transfer.
+- Notification transfer.
+- Sensor data transfer.
+- Firmware update protocol.
+
+Tools:
+
+- nRF Connect: BLE discovery.
+- Wireshark: Packet inspection.
+- Android HCI snoop logs: Bluetooth communication capture.
+- Python: Protocol analysis.
+- JADX: Android application analysis.
+- Apktool: Application resource inspection.
+
+The protocol will be documented in a dedicated technical specification.
+
+Unknown commands will not be sent to the watch without understanding their purpose and risk.
+
+9. HARDWARE INVESTIGATION AND FIRMWARE REVERSE ENGINEERING
+
+The success of complete OS replacement depends heavily on this phase.
+
+We need to identify the exact hardware configuration.
+
+Hardware Information Required
+
+Processor
+
+- Manufacturer.
+- Architecture.
+- Model.
+- Supported instruction set.
+
+Memory
+
+- RAM capacity.
+- RAM type.
+- Flash capacity.
+- Memory layout and partitions.
+
+Display
+
+- Resolution.
+- Display controller.
+- Communication interface.
+- Refresh capabilities.
+
+Touchscreen
+
+- Touch controller.
+- Communication interface.
+
+Connectivity
+
+- Bluetooth chipset.
+- BLE capabilities.
+- Antenna and radio architecture.
+
+Other Components
+
+- Sensor models.
+- Audio hardware.
+- Battery controller.
+- Charging circuitry.
+- Physical buttons and crown.
+
+Firmware Architecture
+
+- Bootloader.
+- Firmware format.
+- Encryption or signature verification.
+- Update mechanism.
+- Recovery capability.
+
+Firmware Investigation
+
+We will attempt to understand:
+
+1. How firmware updates are distributed.
+2. Whether firmware packages can be obtained.
+3. Whether firmware is compressed or encrypted.
+4. Whether executable code can be identified.
+5. Whether the firmware contains reusable resources.
+6. Whether the bootloader accepts alternative images.
+7. Whether the original firmware can be restored.
+
+Tools such as Ghidra and Binwalk will be considered when we have an actual firmware image to analyze.
+
+Full OS replacement is an experimental objective, not an established capability.
+
+10. PROPOSED TECHNOLOGY STACK
+
+Layer| Proposed Technology
+Embedded OS| Zephyr RTOS, subject to compatibility
+Embedded Language| C/C++, potentially Rust
+Graphics| LVGL
+Hardware Drivers| Native chipset drivers
+Android Frontend| Kotlin + Jetpack Compose
+Bluetooth| BLE / GATT
+AI Backend| Python + FastAPI
+AI Providers| Groq, Gemini, OpenRouter
+Local Database| SQLite / Room
+Firmware Analysis| Ghidra, Binwalk
+Packet Analysis| Wireshark
+Version Control| Git + GitHub
+Documentation| Markdown
+
+The final technology stack will be determined by the hardware investigation.
+
+11. DEVELOPMENT ROADMAP
+
+Phase 1 — Hardware Identification and Feasibility
+
+- Identify exact hardware revision.
+- Collect firmware and UI versions.
+- Identify processor and memory.
+- Investigate available bootloader access.
+- Inspect BLE advertisements and services.
+- Establish firmware backup and recovery possibilities.
+
+Deliverable: Hardware feasibility report.
+
+Phase 2 — Firmware and Protocol Reverse Engineering
+
+- Analyze the official Android application.
+- Capture BLE communication.
+- Document GATT services.
+- Investigate firmware packages.
+- Determine display and sensor interfaces.
+
+Deliverable: Hardware and firmware technical documentation.
+
+Phase 3 — Companion Application Development
+
+- Build Android application.
+- Implement BLE communication.
+- Create device dashboard.
+- Implement notifications.
+- Build watch-face management where supported.
+
+Deliverable: Independent companion application prototype.
+
+Phase 4 — AI Integration
+
+- Develop provider abstraction.
+- Implement cloud AI communication.
+- Build voice interaction pipeline.
+- Implement notification intelligence.
+- Add personalized assistance.
+
+Deliverable: Working AI companion ecosystem.
+
+Phase 5 — Custom Operating System
+
+- Select compatible embedded runtime.
+- Develop hardware abstraction layer.
+- Implement drivers.
+- Build system services.
+- Develop custom graphical interface.
+- Implement Bluetooth communication.
+
+Deliverable: FS1 X OS development prototype.
+
+Phase 6 — Deployment and Optimization
+
+- Establish a tested recovery process.
+- Validate firmware integrity.
+- Test device stability.
+- Optimize RAM and storage.
+- Test battery consumption.
+- Deploy only if safe and technically supported.
+
+Deliverable: Experimental FS1 X installation.
+
+12. EXPECTED CHALLENGES AND RISKS
+
+Challenge| Why It Matters
+Proprietary processor| May prevent OS porting
+Locked bootloader| May prevent alternative firmware
+Missing hardware documentation| Driver development becomes difficult
+Encrypted firmware| Makes analysis harder
+Limited RAM| Restricts graphics and application complexity
+Unknown BLE protocol| Makes independent communication difficult
+Sensor restrictions| May prevent access to existing hardware
+No recovery interface| Makes firmware experimentation dangerous
+Battery constraints| Limits continuous AI and sensor operation
+
+The project should therefore have two possible outcomes.
+
+Full Outcome: A completely independent operating system, if the hardware permits it.
+
+Fallback Outcome: A highly customized AI smartwatch ecosystem using the original firmware, with an independent companion application.
+
+The fallback is not a failure. It could still deliver substantial functionality.
+
+13. PROJECT DELIVERABLES
+
+The intended final project should contain:
+
+1. FS1 X operating system source code, if porting is feasible.
+2. Custom bootloader or boot integration, if supported.
+3. Custom system UI and graphics.
+4. Hardware abstraction layer and drivers.
+5. Independent Android companion application.
+6. Bluetooth communication library.
+7. AI integration framework.
+8. Watch-face and personalization system.
+9. Firmware analysis documentation.
+10. Hardware compatibility and recovery documentation.
+
+All components should be independently version-controlled and documented.
+
+14. DEFINITION OF SUCCESS
+
+FS1 X will be considered successful at different levels.
+
+Hardware Research: Exact hardware architecture identified.
+
+BLE Research: Communication protocol documented.
+
+Companion Application: Independent app communicates with supported functions.
+
+AI Integration: Watch can initiate and receive AI interactions.
+
+Custom Interface: Personalized interface runs on the watch.
+
+OS Replacement: New embedded OS successfully boots.
+
+Full Platform: Stable independent smartwatch ecosystem.
+
+The most ambitious success condition is a functioning custom operating system that boots on the Revoltt FS1 Pro, controls its hardware and communicates with the independent Android application.
+
+15. FINAL PROJECT VISION
+
+FS1 X is not intended to be another smartwatch application or a cosmetic modification of an existing wearable.
+
+It is an attempt to explore the boundaries of an inexpensive proprietary smartwatch through embedded software engineering, hardware reverse engineering, operating-system development and artificial intelligence.
+
+The project seeks to demonstrate that a commercially available wearable can potentially be transformed into a highly personalized computing platform through software innovation, without necessarily changing its physical hardware.
+
+The long-term vision is to have a smartwatch that:
+
+- Runs an independently developed operating system.
+- Has a completely personalized user interface.
+- Uses an independent Android companion application.
+- Integrates cloud-based AI intelligence.
+- Supports modular applications and services.
+- Makes maximum use of its existing hardware.
+- Operates efficiently within strict hardware constraints.
+
+FS1 X — Beyond the manufacturer's limitations. Built around the hardware. Designed around the user.
+
+16. IMMEDIATE NEXT STEPS
+
+Before starting implementation, we need to establish a reliable hardware baseline.
+
+Three initial research documents should be created:
+
+- FS1X_HARDWARE_INVENTORY.md
+- FS1X_FIRMWARE_ANALYSIS.md
+- FS1X_BLE_PROTOCOL.md
+
+The first development milestone should be a verified hardware identification and feasibility report, not an attempt to flash custom firmware.
+
+Recommended Starting Point: Treat FS1 X as a long-term experimental engineering project, with hardware investigation as the foundation and full OS replacement as the ultimate stretch goal. This provides the best chance of building something genuinely functional rather than merely designing an ambitious interface.
