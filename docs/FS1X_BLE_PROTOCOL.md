@@ -166,6 +166,7 @@ Only 2, 3, 4, 7 and 255 have been seen working on this watch.
 
 There is no checksum inside the face file. `FaceFile.kt` rebuilds the recorded face with all 762168 bytes the same.
 Still unknown: whether the watch checks a face before using it.
+`FaceFile.packets` makes the same 707 Bluetooth packets that Fastrack sent for the recorded face, byte for byte. It is not connected to the radio.
 FS1 X has never sent a face file. Sending one needs the owner's yes first.
 
 ## Commands found in the Fastrack app

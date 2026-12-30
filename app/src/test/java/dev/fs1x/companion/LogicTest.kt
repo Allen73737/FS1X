@@ -101,5 +101,6 @@ class LogicTest {
         val raw = FaceFile.unpack(f.readBytes()); val again = FaceFile.build(FaceFile.read(raw))
         assertArrayEquals(raw, again); val mine = FaceFile.pack(again); assertArrayEquals(raw, FaceFile.unpack(mine))
         java.io.File("../captures/face_rebuilt.bin").writeBytes(mine)
+        java.io.File("../captures/face_packets.txt").writeText(FaceFile.packets(f.readBytes()).flatten().joinToString("\n") { p -> p.joinToString("") { "%02x".format(it) } })
     }
 }

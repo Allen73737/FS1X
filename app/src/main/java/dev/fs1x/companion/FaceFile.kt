@@ -110,6 +110,22 @@ object FaceFile {
         return out.toByteArray()
     }
 
+    /**
+     * The Bluetooth packets for one face, block by block: a 20-byte header, then pieces of up to 242 bytes.
+     * Not connected to the radio. Sending needs the owner's yes, see CLAUDE.md.
+     */
+    fun packets(file: ByteArray): List<List<ByteArray>> {
+        val count = (file.size + PART - 1) / PART
+        fun ByteArray.big(at: Int, v: Int) { this[at] = (v shr 8).toByte(); this[at + 1] = v.toByte() }
+        return (0 until count).map { n ->
+            val data = file.copyOfRange(n * PART, minOf(file.size, (n + 1) * PART)); val h = ByteArray(20)
+            h.put(0, "FFFF4247010003F3"); h.big(8, data.size + 2); h.big(10, n * PART ushr 16); h.big(12, n * PART); h.big(14, count); h.big(16, n + 1)
+            h.big(18, h.sumOf { it.toInt() and 0xFF }.inv())
+            val sum = data.sumOf { it.toInt() and 0xFF }; val body = data + ByteArray(2).also { it.big(0, ((sum and 0xFFFF) + (sum ushr 16)).inv()) }
+            listOf(h) + (body.indices step 242).map { a -> val e = minOf(body.size, a + 242); ByteArray(2).also { it.big(0, e) } + body.copyOfRange(a, e) }
+        }
+    }
+
     /* The packing format is QuickLZ level 3: a 9-byte header, then groups of up to 31 items led by a word that says which are copies. */
     private fun squeeze(s: ByteArray): ByteArray {
         val o = ByteArray(s.size * 2 + 64); var p = 9; var word = p; p += 4; var bits = 0; var used = 0
