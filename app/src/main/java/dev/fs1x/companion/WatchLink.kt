@@ -189,7 +189,7 @@ object WatchLink {
             step == Step.Asked && reply.startsWith("AT+SUM") -> endFace(false, "The watch said no. Nothing was sent.")
             step == Step.Asked && heardStart && reply == "AT+FSS:25,1" -> { step = Step.Blocks; ui.removeCallbacks(faceStuck); ui.postDelayed(faceStuck, 10_000); say("Sending ${blocks.size} face blocks"); facePiece() }
             step == Step.Finishing && reply == "AT+FSS:25,0" -> { say("The watch installed $installed%")
-                if (installed == 100) endFace(true, "Done. The watch says the face is installed.") else endFace(false, "The watch stopped installing at $installed%, so it kept its old face.") }
+                if (installed == 100) endFace(true, "Done. The watch says the face is installed.") else endFace(false, "The watch stopped installing at $installed%, so the face isn’t ready to use.") }
             step == Step.Blocks && reply == "AT+FSS:25,0" -> endFace(false, "The watch ended the transfer early.")
         }
     }

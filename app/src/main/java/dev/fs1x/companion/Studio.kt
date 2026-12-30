@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
                     }
                     Tile {
                         var made by remember { mutableStateOf<Pair<Face, Pair<ByteArray, Bitmap>>?>(null) }; var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
-                        Head("Full watch face"); Small("Builds this design as a real face file, with its own numbers, weekday and date. The picture is read back from the finished file. The watch needs one row for the time, so some layouts change.")
+                        Head("Full watch face"); Small("Builds this design as a real face file, with its own numbers, weekday and date. The picture is read back from the finished file. The time sits in one row near the top, where the watch expects it.")
                         made?.takeIf { it.first == f }?.let { (_, m) ->
                             Image(m.second.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21))
                             Small("Built and checked, ${m.first.size / 1024} KB. " + if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")

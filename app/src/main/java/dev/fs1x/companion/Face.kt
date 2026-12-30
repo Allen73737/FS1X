@@ -306,30 +306,25 @@ object FaceArt {
      */
     fun forWatch(q: Face, time: Calendar): FaceFile.Design {
         val bg = Face.argb(q.bg); val flat = q.copy(tglow = 0f, op = 1f, track = 0f)
-        fun width(p: Paint, all: List<String>) = all.maxOf { val b = Rect(); p.getTextBounds(it, 0, it.length, b); max(p.measureText(it).roundToInt(), b.width()) } + 4
-        fun height(p: Paint, s: String) = Rect().also { p.getTextBounds(s, 0, s.length, it) }.height() + 8
-        fun cells(p: Paint, all: List<String>, like: String): List<FaceFile.Pic> {
-            val w = width(p, all); val h = height(p, like); val b = Rect(); p.getTextBounds(like, 0, like.length, b)
-            return all.map { s ->
-                val m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(m); c.drawColor(bg); c.drawText(s, w / 2f, 4f - b.top, p); pic(m)
+        fun width(p: Paint, all: List<String>) = all.maxOf { val b = Rect(); p.getTextBounds(it, 0, it.length, b); b.width() } + 2
+        fun cells(size: Float, make: (Float) -> Paint, all: List<String>, like: String, w: Int, h: Int): List<FaceFile.Pic> {
+            val b = Rect(); fun height(p: Paint) = b.also { p.getTextBounds(like, 0, like.length, it) }.height()
+            var s = size; var p = make(s); while (s > 10f && (width(p, all) > w || height(p) + 4 > h)) { s -= 1f; p = make(s) }
+            height(p); return all.map { t ->
+                val m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(m); c.drawColor(bg); c.drawText(t, w / 2f, h / 2f - b.exactCenterY(), p); pic(m)
             }
         }
-        val signs = (0..9).map { "$it" } + listOf(":", "-", ".", "/"); val digits = (0..9).map { "$it" }
-        var size = min(q.cs, 130f); var big = ink(flat, size, q.weight, Face.argb(q.ink))
-        while (width(big, signs) * 5 > 350 && size > 30f) { size -= 4f; big = ink(flat, size, q.weight, Face.argb(q.ink)) }
-        val small = ink(flat.copy(stretch = 1f, slant = 0f), 26f, 400, Face.argb(q.ink))
-        val days = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        val signs = (0..9).map { "$it" } + listOf(":", "-", ".", "/"); val days = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        val small = { s: Float -> ink(flat.copy(stretch = 1f, slant = 0f), s, 400, Face.argb(q.ink)) }
+        // Sizes and places are exactly the ones in the face the watch is known to accept. Try others only once one of ours has shown up on the watch.
         // The shading runs across one digit, because each digit is its own small picture.
-        style(big, flat, width(big, signs) / 2f, height(big, "0") / 2f)
-        val signPics = cells(big, signs, "0"); val dayPics = cells(small, days, "S"); val smallPics = cells(small, digits, "0")
-        val w = signPics[0].w; val h = signPics[0].h; val dw = dayPics[0].w; val dh = max(dayPics[0].h, smallPics[0].h); val sw = smallPics[0].w
-        val x = (q.cx * 4.1f - w * 2.5f).roundToInt().coerceIn(24, FaceFile.W - 24 - w * 5); val y = (q.cy * 5.02f - h / 2f).roundToInt().coerceIn(24, FaceFile.H - 24 - h)
-        val row = dw + 14 + sw * 2; val rx = (x + w * 5 / 2 - row / 2).coerceIn(6, FaceFile.W - 6 - row); val ry = if (y + h + 16 + dh <= FaceFile.H - 24) y + h + 16 else y - 16 - dh
-        val spots = listOf(FaceFile.Spot(x, y), FaceFile.Spot(x + w * 2, y), FaceFile.Spot(x + w * 3, y), FaceFile.Spot(rx, ry), FaceFile.Spot(rx + dw + 14, ry))
+        val signPics = cells(80f, { ink(flat, it, q.weight, Face.argb(q.ink)).also { p -> style(p, flat, 20f, 30f) } }, signs, "0", 40, 60)
+        val dayPics = cells(24f, small, days, "S", 70, 26); val smallPics = cells(24f, small, signs.take(10), "0", 19, 26)
+        val spots = listOf(FaceFile.Spot(100, 45), FaceFile.Spot(188, 45), FaceFile.Spot(233, 45), FaceFile.Spot(120, 129), FaceFile.Spot(253, 129))
         val back = background(q)
         // Digits are solid boxes on the watch, so the light fades out behind them.
         val fade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL) }; val solid = Paint().apply { color = bg }
-        val boxes = listOf(RectF(x.toFloat(), y.toFloat(), x + w * 5f, (y + h).toFloat()), RectF(rx.toFloat(), ry.toFloat(), (rx + row).toFloat(), (ry + dh).toFloat()))
+        val boxes = listOf(RectF(100f, 45f, 313f, 105f), RectF(120f, 129f, 291f, 155f))
         Canvas(back).run { boxes.forEach { r -> drawRoundRect(RectF(r).apply { inset(-10f, -10f) }, 18f, 18f, fade); drawRect(r, solid) } }
         val at = (time.timeInMillis / 1000).toInt(); val blank = FaceFile.Pic(FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, IntArray(FaceFile.PREVIEW_W * FaceFile.PREVIEW_H))
         val draft = FaceFile.Design(blank, pic(back), signPics, dayPics + dayPics, smallPics, spots, at)

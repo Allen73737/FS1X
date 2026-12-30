@@ -80,8 +80,20 @@ class LogicTest {
     private fun sampleFace(): FaceFile.Design {
         val r = java.util.Random(7)
         fun pic(w: Int, h: Int, noisy: Boolean = false) = FaceFile.Pic(w, h, IntArray(w * h) { FaceFile.from565(if (noisy) r.nextInt(65536) else (it / w) * 3 and 0xFFFF) })
-        return FaceFile.Design(pic(300, 367), pic(410, 502, true), List(14) { pic(44, 64) }, List(14) { pic(70, 26) }, List(10) { pic(19, 26) },
+        return FaceFile.Design(pic(300, 367), pic(410, 502, true), List(14) { pic(40, 60) }, List(14) { pic(70, 26) }, List(10) { pic(19, 26) },
             listOf(FaceFile.Spot(90, 45), FaceFile.Spot(180, 45), FaceFile.Spot(226, 45), FaceFile.Spot(120, 129), FaceFile.Spot(253, 129)), 0x5A09356B)
+    }
+
+    @Test fun faceTimeIsStoredLargestByteFirst() {
+        val d = sampleFace(); val raw = FaceFile.build(FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots, 1798637914))
+        for (at in listOf(0x400, 0x83C, raw.size - 4)) assertArrayEquals(byteArrayOf(0x6B, 0x35, 0x09, 0x5A), raw.copyOfRange(at, at + 4))
+        assertEquals(1798637914, FaceFile.read(raw).time)
+    }
+
+    @Test fun oversizedFacesAreRefused() {
+        val d = sampleFace(); val huge = List(14) { FaceFile.Pic(70, 95, IntArray(70 * 95)) }
+        val file = FaceFile.pack(FaceFile.build(FaceFile.Design(d.preview, d.background, huge, d.weekdays, d.small, List(5) { FaceFile.Spot(0, 0) }, 1)))
+        assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
     }
 
     @Test fun faceFileSurvivesPackingAndReading() {
@@ -105,14 +117,14 @@ class LogicTest {
 
     @Test fun faceLayersMustStayOnTheScreen() {
         val d = sampleFace()
-        assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(330, 45) }, 0) }
+        assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(331, 45) }, 0) }
     }
 
     /** Uses the owner's private recording when it is there. It is never in git, so this is skipped elsewhere. */
     @Test fun rebuildsTheRecordedFaceExactly() {
         val f = java.io.File("../captures/face_file.bin"); org.junit.Assume.assumeTrue(f.exists())
         val raw = FaceFile.unpack(f.readBytes()); val again = FaceFile.build(FaceFile.read(raw))
-        assertArrayEquals(raw, again); val mine = FaceFile.pack(again); assertArrayEquals(raw, FaceFile.unpack(mine))
+        assertArrayEquals(raw, again); val mine = FaceFile.pack(again); assertArrayEquals(raw, FaceFile.unpack(mine)); assertArrayEquals(f.readBytes(), mine)
         java.io.File("../captures/face_rebuilt.bin").writeBytes(mine)
         java.io.File("../captures/face_packets.txt").writeText(FaceFile.checked(f.readBytes()).flatten().joinToString("\n") { p -> p.joinToString("") { "%02x".format(it) } })
     }

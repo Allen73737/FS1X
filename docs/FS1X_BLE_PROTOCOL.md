@@ -77,7 +77,7 @@ If so, an FS1 X app can watch the watch's replies while the Fastrack app is in u
 
 ## Watch face transfer
 
-Recorded on 30 December 2026 while Fastrack Smart World installed one photo face. FS1 X has never sent any of this.
+Recorded on 30 December 2026 while Fastrack Smart World installed one photo face. FS1 X has sent faces the same way since the owner approved it that day.
 Seen = present in the recording. Numbers are big-endian.
 
 Order of events (Seen):
@@ -85,8 +85,8 @@ Order of events (Seen):
 1. App sends a `BG` header with type `01` on `ffb1`. The watch answers on `ffb2` with type `81` and device details.
 2. App sends `AT+SUM:20` on `ffb3`. The watch repeats it, then sends `AT+FSS:25,1`. (Meaning is a guess: start)
 3. App sends 71 blocks on `ffb1`. The watch answers each with the same header and type `83`.
-4. The watch sends `AT+FSS:23,<n>` with n rising. (Guess: progress in percent)
-5. The watch sends `AT+FSS:25,0`. (Guess: finished)
+4. The watch sends `AT+FSS:23,<n>` with n rising. (Matched: it reached 100 when FS1 X sent a face)
+5. The watch sends `AT+FSS:25,0`. (Matched: it ends every transfer, but it does not prove the face is shown)
 
 Block header, 20 bytes:
 
@@ -127,6 +127,12 @@ The file is 373 parts. Each part starts with 32 bytes:
 | 30-31 | Packed size of this part | Matched |
 
 The packed data is QuickLZ level 3 (first byte `4F`). All 373 parts unpack to exactly the size they state. (Matched)
+Packing them again with the Java version's rules (lookup `(f >> 12) ^ f`, 16 places, 4096 slots) gives the same bytes for all 373 parts. (Matched)
+
+Lotus, sent by FS1 X at 23:23 on 30 December 2026, was reported as installed, but the owner did not see it. (Confirmed)
+It was packed by an older FS1 X packer and used other digit sizes and places. Whether either is the cause is not known.
+
+Without Fastrack running, the watch closed the link after 60 seconds, status 19. (Seen once)
 
 Unpacked file:
 
@@ -134,7 +140,7 @@ Unpacked file:
 |---|---|---|
 | 0x000 | 512 bytes of settings | Fixed. The app always writes the same bytes |
 | 0x200 | Looks like a Realtek image header, first byte 9 | Fixed. Its meaning is a guess |
-| 0x400 | Creation time in seconds (4 bytes), then the layer list | Matched with the app |
+| 0x400 | Creation time in seconds (4 bytes, largest byte first, unlike the rest), then the layer list | Matched with the app and the recording time |
 | 0x70C | One byte pair per layer: what it shows, then how it is drawn | Matched with the app |
 | 0x800 | Name `393-2`, and the base for picture positions | Matched |
 | 0x840 | 40 picture positions, counted from 0x800 | Matched |

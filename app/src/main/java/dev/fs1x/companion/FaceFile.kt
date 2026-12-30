@@ -9,6 +9,8 @@ import java.io.ByteArrayOutputStream
 object FaceFile {
     const val W = 410; const val H = 502
     const val PREVIEW_W = 300; const val PREVIEW_H = 367
+    /** Unpacked size of the face this watch is known to accept. Never send a bigger one: its storage limit is unknown. */
+    const val MOST = 762168
     private const val PART = 2048
     private const val BASE = 0x800
     private const val TABLE = 0x40
@@ -39,6 +41,8 @@ object FaceFile {
     private fun ByteArray.put(at: Int, s: String) = hex(s).copyInto(this, at)
     private fun ByteArray.put16(at: Int, v: Int) { this[at] = v.toByte(); this[at + 1] = (v shr 8).toByte() }
     private fun ByteArray.put32(at: Int, v: Int) { put16(at, v); put16(at + 2, v ushr 16) }
+    /** The creation time is the one number stored with its largest byte first. */
+    private fun ByteArray.time(at: Int, v: Int) { for (i in 0..3) this[at + i] = (v ushr (24 - 8 * i)).toByte() }
     private fun ByteArray.u8(at: Int) = this[at].toInt() and 0xFF
     private fun ByteArray.u16(at: Int) = u8(at) or (u8(at + 1) shl 8)
     private fun ByteArray.i32(at: Int) = u16(at) or (u16(at + 2) shl 16)
@@ -51,7 +55,7 @@ object FaceFile {
         o.put(0x2F, "0400040008000011000101120002FEFF14000400080000150001001600040000000822000102")
         o.put(0x200, "09007019FEFF0000000400001D6A69F12F38EA1182A767370A3CA32E"); o.fill(-1, 0x21C, 0x260)
         o.put(0x260, "00000008"); o.fill(-1, 0x264, 0x374); o.fill(-1, 0x394, 0x400)
-        o.put32(0x400, d.time); o.put16(0x408, PREVIEW_W); o.put16(0x40A, PREVIEW_H); o.put16(0x414, W); o.put16(0x416, H); o.put16(0x418, 1); o.put16(0x41E, 1)
+        o.time(0x400, d.time); o.put16(0x408, PREVIEW_W); o.put16(0x40A, PREVIEW_H); o.put16(0x414, W); o.put16(0x416, H); o.put16(0x418, 1); o.put16(0x41E, 1)
         LAYERS.forEachIndexed { i, l ->
             val a = 0x430 + i * 0x30; val p = pics[l.first]
             o.put16(a + 12, d.spots[i].x); o.put16(a + 14, d.spots[i].y); o.put16(a + 20, p.w); o.put16(a + 22, p.h)
@@ -59,13 +63,13 @@ object FaceFile {
         }
         o.put(0x70C, SHOWS); o.put(0x74C, "C800CFFE"); o.fill(-1, 0x750, BASE)
         NAME.copyInto(o, BASE); o.put16(BASE + 12, PICTURES); o.put16(BASE + 14, 2)
-        o.put32(BASE + 0x34, start); o.put32(BASE + 0x38, pixels); o.put32(BASE + 0x3C, d.time)
+        o.put32(BASE + 0x34, start); o.put32(BASE + 0x38, pixels); o.time(BASE + 0x3C, d.time)
         var at = start
         pics.forEachIndexed { i, p ->
             o.put32(BASE + TABLE + 4 * i, at)
             for (c in p.rgb) { val v = to565(c); o[BASE + at] = (v shr 8).toByte(); o[BASE + at + 1] = v.toByte(); at += 2 }
         }
-        NAME.copyInto(o, BASE + at); o.put32(BASE + at + 12, d.time)
+        NAME.copyInto(o, BASE + at); o.time(BASE + at + 12, d.time)
         return o
     }
 
@@ -80,7 +84,7 @@ object FaceFile {
             Pic(w, h, IntArray(w * h) { from565((o.u8(at + 2 * it) shl 8) or o.u8(at + 2 * it + 1)) })
         }
         val spots = LAYERS.indices.map { val a = 0x430 + it * 0x30; Spot(o.u16(a + 12), o.u16(a + 14)) }
-        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, o.i32(0x400))
+        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, Integer.reverseBytes(o.i32(0x400)))
     }
 
     fun to565(c: Int) = ((c shr 19 and 31) shl 11) or ((c shr 10 and 63) shl 5) or (c shr 3 and 31)
@@ -129,39 +133,47 @@ object FaceFile {
     /** The packets for a face, only if it has exactly the layout this watch is known to accept. Anything else throws. */
     fun checked(file: ByteArray): List<List<ByteArray>> {
         val raw = unpack(file)
-        require(raw.size > BASE && build(read(raw)).contentEquals(raw)) { "Not a face for this watch" }
+        require(raw.size in BASE + 1..MOST && build(read(raw)).contentEquals(raw)) { "Not a face for this watch" }
         return packets(file)
     }
 
-    /* The packing format is QuickLZ level 3: a 9-byte header, then groups of up to 31 items led by a word that says which are copies. */
+    /*
+     * QuickLZ level 3: a 9-byte header, then groups of up to 31 items led by a word that says which are copies.
+     * It makes the same choices as Fastrack's packer, so the recorded face packs to the same bytes. Keep it that way.
+     */
     private fun squeeze(s: ByteArray): ByteArray {
         val o = ByteArray(s.size * 2 + 64); var p = 9; var word = p; p += 4; var bits = 0; var used = 0
-        val heads = HashMap<Int, MutableList<Int>>(); var i = 0; val lastCopy = s.size - 16
+        val seen = IntArray(4096 * 16); val times = IntArray(4096); val lastCopy = s.size - 11; var i = 0
         fun item(copy: Boolean) {
             if (used == 31) { o.put32(word, bits or Int.MIN_VALUE); word = p; p += 4; bits = 0; used = 0 }
             if (copy) bits = bits or (1 shl used); used++
         }
-        fun key(k: Int) = s.u8(k) or (s.u8(k + 1) shl 8) or (s.u8(k + 2) shl 16)
+        fun key(k: Int): Int { val f = s.u8(k) or (s.u8(k + 1) shl 8) or (s.u8(k + 2) shl 16); return ((f shr 12) xor f) and 4095 }
+        fun note(k: Int) { val h = key(k); seen[h * 16 + (times[h] and 15)] = k; times[h] = (times[h] + 1) and 255 }
         while (i < s.size) {
-            var best = 0; var from = 0
-            if (i < lastCopy) {
-                val most = minOf(255, s.size - 5 - i)
-                heads[key(i)]?.asReversed()?.take(24)?.forEach { c ->
-                    if (i - c >= 3) { var l = 3; while (l < most && s[c + l] == s[i + l]) l++; if (l > best) { best = l; from = i - c } }
+            var best = 0; var at = 0
+            if (i <= lastCopy) {
+                val most = minOf(255, s.size - 4 - i); val h = key(i)
+                for (k in 0 until minOf(16, times[h])) {
+                    val c = seen[h * 16 + k]
+                    if (c < i - 2 && s[c] == s[i] && s[c + 1] == s[i + 1] && s[c + 2] == s[i + 2]) {
+                        var l = 3; while (l < most && s[c + l] == s[i + l]) l++
+                        if (l > best || (l == best && c > at)) { best = l; at = c }
+                    }
                 }
             }
+            if (used == 31 && i <= lastCopy && i > 3 * (s.size shr 2) && p > i - (i shr 5)) { p = o.size; break }
             item(best >= 3)
-            val step = if (best >= 3) {
-                when {
-                    best == 3 && from <= 63 -> o[p++] = (from shl 2).toByte()
-                    best == 3 && from <= 16383 -> { o.put16(p, (from shl 2) or 1); p += 2 }
-                    best <= 18 && from <= 1023 -> { o.put16(p, (from shl 6) or ((best - 3) shl 2) or 2); p += 2 }
-                    best <= 33 -> { val v = (from shl 7) or ((best - 2) shl 2) or 3; o.put16(p, v); o[p + 2] = (v shr 16).toByte(); p += 3 }
-                    else -> { o.put32(p, (from shl 15) or ((best - 3) shl 7) or 3); p += 4 }
-                }
-                best
-            } else { o[p++] = s[i]; 1 }
-            repeat(step) { if (i + 2 < s.size) heads.getOrPut(key(i)) { ArrayList() }.add(i); i++ }
+            if (best < 3) { if (i <= lastCopy) note(i); o[p++] = s[i++]; continue }
+            val from = i - at
+            when {
+                best == 3 && from <= 63 -> o[p++] = (from shl 2).toByte()
+                best == 3 -> { o.put16(p, (from shl 2) or 1); p += 2 }
+                best <= 18 && from <= 1023 -> { o.put16(p, (from shl 6) or ((best - 3) shl 2) or 2); p += 2 }
+                best <= 33 -> { val v = (from shl 7) or ((best - 2) shl 2) or 3; o.put16(p, v); o[p + 2] = (v shr 16).toByte(); p += 3 }
+                else -> { o.put32(p, (from shl 15) or ((best - 3) shl 7) or 3); p += 4 }
+            }
+            repeat(best) { note(i++) }
         }
         o.put32(word, bits or Int.MIN_VALUE)
         if (p >= s.size + 9) { p = s.size + 9; o[0] = 0x4E; s.copyInto(o, 9) } else o[0] = 0x4F
