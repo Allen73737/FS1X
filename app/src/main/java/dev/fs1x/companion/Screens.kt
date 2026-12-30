@@ -65,13 +65,13 @@ import java.util.*
                     when (WatchLink.state) {
                         Link.Off -> Go("Connect") { if (Build.VERSION.SDK_INT >= 31) allow.launch(Manifest.permission.BLUETOOTH_CONNECT) else WatchLink.connect(c) }
                         Link.Connecting -> Quiet("Cancel") { WatchLink.disconnect() }
-                        Link.Ready -> { Go("Refresh") { WatchLink.askBattery() }; Quiet("Disconnect") { WatchLink.disconnect() } }
+                        Link.Ready -> if (WatchLink.faceSent != null) Text("Sending a face") else { Go("Refresh") { WatchLink.askBattery() }; Quiet("Disconnect") { WatchLink.disconnect() } }
                     }
                 }
             }
         }
         Text(WatchLink.status, style = MaterialTheme.typography.titleMedium)
-        if (WatchLink.state == Link.Ready) Quiet("Find my watch") { c.toast(if (WatchLink.find()) "Asked your watch to call out" else "Couldn’t reach the watch. Try again.") }
+        if (WatchLink.state == Link.Ready && WatchLink.faceSent == null) Quiet("Find my watch") { c.toast(if (WatchLink.find()) "Asked your watch to call out" else "Couldn’t reach the watch. Try again.") }
         if (WatchLink.state == Link.Off) Small("To connect, force stop Fastrack Smart World first. Open it again afterwards if you want notifications on the watch.")
         if (Store.focusEnds > 0) { var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
             val left = ((Store.focusEnds - now) / 1000).coerceAtLeast(0); Tile { Head("Focus: %d:%02d left".format(left / 60, left % 60)); Quiet("Stop") { Focus.stop(c) } } }
@@ -281,7 +281,7 @@ import java.util.*
             Quiet("Notifications") { if (Build.VERSION.SDK_INT >= 33 && !Wrist.allowed(c)) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else c.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
-        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, and ask it to call out when you tap Find my watch. It doesn’t change any settings on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 1.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
+        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 1.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
         Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of backups."); Quiet("Delete everything") { wipe = true } }
     }
     if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces and AI keys. It can’t be undone.") })

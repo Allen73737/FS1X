@@ -45,6 +45,7 @@ object Store {
         summaries.fill("summaries") { Summary(it.getString("app"), it.getString("who"), it.getString("text"), it.getLong("at")) }
         faces.fill("faces") { Face.clean(it) }
         apps = p.getStringSet("apps", emptySet())!!.toSet()
+        faceProved = p.getBoolean("faceProved", false)
         battery = p.getInt("battery", -1).takeIf { it >= 0 }; batteryAt = p.getLong("batteryAt", 0)
         face = try { Face.clean(JSONObject(p.getString("face", "{}")!!)) } catch (e: Exception) { Face() }
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
@@ -66,6 +67,9 @@ object Store {
     fun setKey(x: Provider, key: String) { Vault.save(app, x, key); keys = Provider.entries.filter { Vault.has(app, it) }.toSet() }
     fun setModel(x: Provider, m: String) { models = models + (x to m); p.edit().putString("model_" + x.name, m).apply() }
     fun pickProvider(x: Provider) { provider = x; p.edit().putString("provider", x.name).apply() }
+    /** True once the watch has taken the test face, which unlocks sending designs. */
+    var faceProved by mutableStateOf(false); private set
+    fun proveFace() { faceProved = true; p.edit().putBoolean("faceProved", true).apply() }
     fun setBattery(pc: Int, at: Long) { battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply() }
     fun pickFace(f: Face) { face = f; p.edit().putString("face", f.json().toString()).apply() }
     fun saveFace(f: Face) { faces.removeAll { it.name == f.name }; faces.add(0, f); while (faces.size > 40) faces.removeAt(faces.lastIndex); put("faces", faces.map { it.json() }) }

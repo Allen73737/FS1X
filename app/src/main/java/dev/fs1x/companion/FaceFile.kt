@@ -4,7 +4,7 @@ import java.io.ByteArrayOutputStream
 
 /**
  * Builds and reads FS1 Pro watch face files, laid out as in docs/FS1X_BLE_PROTOCOL.md.
- * Nothing here talks to the watch. Sending a face still needs the owner's yes.
+ * Nothing here talks to the watch. WatchLink sends, and only what [checked] lets through.
  */
 object FaceFile {
     const val W = 410; const val H = 502
@@ -112,9 +112,9 @@ object FaceFile {
 
     /**
      * The Bluetooth packets for one face, block by block: a 20-byte header, then pieces of up to 242 bytes.
-     * Not connected to the radio. Sending needs the owner's yes, see CLAUDE.md.
+     * Private, so a file can only be sent through [checked].
      */
-    fun packets(file: ByteArray): List<List<ByteArray>> {
+    private fun packets(file: ByteArray): List<List<ByteArray>> {
         val count = (file.size + PART - 1) / PART
         fun ByteArray.big(at: Int, v: Int) { this[at] = (v shr 8).toByte(); this[at + 1] = v.toByte() }
         return (0 until count).map { n ->
@@ -124,6 +124,13 @@ object FaceFile {
             val sum = data.sumOf { it.toInt() and 0xFF }; val body = data + ByteArray(2).also { it.big(0, ((sum and 0xFFFF) + (sum ushr 16)).inv()) }
             listOf(h) + (body.indices step 242).map { a -> val e = minOf(body.size, a + 242); ByteArray(2).also { it.big(0, e) } + body.copyOfRange(a, e) }
         }
+    }
+
+    /** The packets for a face, only if it has exactly the layout this watch is known to accept. Anything else throws. */
+    fun checked(file: ByteArray): List<List<ByteArray>> {
+        val raw = unpack(file)
+        require(raw.size > BASE && build(read(raw)).contentEquals(raw)) { "Not a face for this watch" }
+        return packets(file)
     }
 
     /* The packing format is QuickLZ level 3: a 9-byte header, then groups of up to 31 items led by a word that says which are copies. */

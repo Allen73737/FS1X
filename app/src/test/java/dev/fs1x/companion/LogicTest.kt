@@ -90,6 +90,19 @@ class LogicTest {
         assertThrows(IllegalArgumentException::class.java) { FaceFile.unpack(file.copyOf(file.size - 1)) }
     }
 
+    @Test fun onlyKnownFacesCanBeSent() {
+        val raw = FaceFile.build(sampleFace()); val file = FaceFile.pack(raw); val blocks = FaceFile.checked(file)
+        assertEquals((file.size + 2047) / 2048, blocks.size); assertTrue(blocks.all { b -> b[0].size == 20 && b.all { it.size <= 244 } })
+        for (at in listOf(0x04, 0x210, 0x70E, 0x80C, 0x840, raw.size - 1)) { val bad = raw.clone(); bad[at] = (bad[at] + 1).toByte(); assertThrows(RuntimeException::class.java) { FaceFile.checked(FaceFile.pack(bad)) } }
+        assertThrows(RuntimeException::class.java) { FaceFile.checked(ByteArray(5000)) }
+    }
+
+    @Test fun faceBlockAnswers() {
+        val ok = header(0x83F3, 0x527).also { it[17] = 71; val s = it.take(18).sumOf { b -> b.toInt() and 0xFF }.inv(); it[18] = (s shr 8).toByte(); it[19] = s.toByte() }
+        assertEquals(71, WatchProtocol.faceBlock(ok)); assertNull(WatchProtocol.faceBlock(header(0x8102, 0)))
+        ok[17] = 70; assertNull(WatchProtocol.faceBlock(ok))
+    }
+
     @Test fun faceLayersMustStayOnTheScreen() {
         val d = sampleFace()
         assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(330, 45) }, 0) }
@@ -101,6 +114,6 @@ class LogicTest {
         val raw = FaceFile.unpack(f.readBytes()); val again = FaceFile.build(FaceFile.read(raw))
         assertArrayEquals(raw, again); val mine = FaceFile.pack(again); assertArrayEquals(raw, FaceFile.unpack(mine))
         java.io.File("../captures/face_rebuilt.bin").writeBytes(mine)
-        java.io.File("../captures/face_packets.txt").writeText(FaceFile.packets(f.readBytes()).flatten().joinToString("\n") { p -> p.joinToString("") { "%02x".format(it) } })
+        java.io.File("../captures/face_packets.txt").writeText(FaceFile.checked(f.readBytes()).flatten().joinToString("\n") { p -> p.joinToString("") { "%02x".format(it) } })
     }
 }
