@@ -61,7 +61,7 @@ object FaceFile {
             o.put16(a + 12, d.spots[i].x); o.put16(a + 14, d.spots[i].y); o.put16(a + 20, p.w); o.put16(a + 22, p.h)
             o.put32(a + 24, l.first); o.put16(a + 28, l.icon); o.put16(a + 30, 1)
         }
-        o.put(0x70C, SHOWS); o.put(0x74C, "C800CFFE"); o.fill(-1, 0x750, BASE)
+        o.put(0x70C, SHOWS); o.put(0x74C, "C800"); o.put16(0x74E, (0x400 until 0x40A).sumOf { o.u8(it) }.inv()); o.fill(-1, 0x750, BASE)
         NAME.copyInto(o, BASE); o.put16(BASE + 12, PICTURES); o.put16(BASE + 14, 2)
         o.put32(BASE + 0x34, start); o.put32(BASE + 0x38, pixels); o.time(BASE + 0x3C, d.time)
         var at = start

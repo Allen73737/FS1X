@@ -73,7 +73,7 @@ If so, an FS1 X app can watch the watch's replies while the Fastrack app is in u
 - Notifications: the owner reported that an FS1 X test notification works. FS1 X posts a normal phone notification and Fastrack Smart World passes it on to the watch. (Confirmed by the owner)
 - Watch face: a 410x502 PNG of the FS1 X ribbon was installed with Fastrack Smart World (Watch faces, Custom, Select from Gallery). Fastrack adds the live time and date. The owner saw it on the watch. (Confirmed)
 - A photo face replaces the downloaded face on the watch. The Bluetooth transfer is described under "Watch face transfer".
-- FS1 X sends no notification command itself. The Bluetooth command Fastrack uses is still unknown.
+- FS1 X sends no notification command itself. Fastrack's command is described under "Notification to the watch".
 
 ## Watch face transfer
 
@@ -133,6 +133,7 @@ Lotus, sent by FS1 X at 23:23 on 30 December 2026, was reported as installed, bu
 It was packed by an older FS1 X packer and used other digit sizes and places.
 A second Lotus, sent at 00:38 on 31 December 2026 with Fastrack's packing, digit sizes and places, had the same result. So those two were not the whole cause. (Confirmed)
 No face from FS1 X has been seen on the watch yet. The test face looked the same as the one already there, so it proved nothing.
+A second Fastrack face, recorded on 31 December 2026, showed a likely cause: the check at 0x74E depends on the creation time, and FS1 X always wrote the value from the first face. (Matched)
 In the recording, the watch counts to 80 while blocks arrive and from 80 to 100 afterwards. Fastrack sends no other face command after the last block. (Seen)
 
 Without Fastrack running, the watch closed the link after 60 seconds, status 19. (Seen once)
@@ -145,6 +146,7 @@ Unpacked file:
 | 0x200 | Looks like a Realtek image header, first byte 9 | Fixed. Its meaning is a guess |
 | 0x400 | Creation time in seconds (4 bytes, largest byte first, unlike the rest), then the layer list | Matched with the app and the recording time |
 | 0x70C | One byte pair per layer: what it shows, then how it is drawn | Matched with the app |
+| 0x74C | `C8 00`, then a 2-byte check: the inverted sum of the ten bytes 0x400 to 0x409, so it changes with the creation time | Matched in both recorded faces |
 | 0x800 | Name `393-2`, and the base for picture positions | Matched |
 | 0x840 | 40 picture positions, counted from 0x800 | Matched |
 | 0x8E0 | Pictures, back to back | Matched |
@@ -251,3 +253,20 @@ Listed total: 2572 KB. Graphics and watch faces may be stored elsewhere.
 ## Safety
 
 Do not write to `FFD1`, `6387` or `6487`. Do not send firmware or faces made for another watch.
+
+## Notification to the watch
+
+Recorded on 31 December 2026 with four made-up notifications sent through Fastrack. FS1 X has never sent this.
+
+Header on `ffb1`: `FF FF 42 47 01 00 04 01 00 F0`, eight zero bytes, then the check `FC 82`. The watch answers with type `84`. (Seen)
+The body is 240 bytes, split into pieces like a face block:
+
+| Bytes | Meaning | Confidence |
+|---|---|---|
+| 0-3 | Time in seconds, little-endian | Matched in all four |
+| 4-17 | Zero in all four | Meaning unknown. One of them may choose the app icon (guess) |
+| 18-19 | Text length in bytes, little-endian, at most 200. Only values up to 200 were seen, so byte 19 was always zero | Matched in all four |
+| 20-39 | Zero in all four | Meaning unknown |
+| 40-239 | Text as UTF-8: title, `: `, a new line, then the message. Fastrack cuts long text and adds `...` | Matched in all four |
+
+Fastrack left out an emoji but kept Hindi letters. (Seen once)

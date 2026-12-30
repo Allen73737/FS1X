@@ -120,6 +120,20 @@ class LogicTest {
         assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(331, 45) }, 0) }
     }
 
+    /** The watch silently drops a face when this check is wrong. The second value comes from a second recorded face. */
+    @Test fun faceCheckFollowsTheTime() {
+        val d = sampleFace()
+        for ((time, check) in listOf(0x6B35095A to 0xCF, 0x6B355B3E to 0x99)) {
+            val raw = FaceFile.build(FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots, time))
+            assertArrayEquals(byteArrayOf(check.toByte(), 0xFE.toByte()), raw.copyOfRange(0x74E, 0x750))
+        }
+    }
+
+    @Test fun rebuildsTheSecondRecordedFaceExactly() {
+        val f = java.io.File("../captures/lotus_file.bin"); org.junit.Assume.assumeTrue(f.exists())
+        assertArrayEquals(f.readBytes(), FaceFile.pack(FaceFile.build(FaceFile.read(FaceFile.unpack(f.readBytes())))))
+    }
+
     /** Uses the owner's private recording when it is there. It is never in git, so this is skipped elsewhere. */
     @Test fun rebuildsTheRecordedFaceExactly() {
         val f = java.io.File("../captures/face_file.bin"); org.junit.Assume.assumeTrue(f.exists())
