@@ -105,8 +105,64 @@ Block header, 20 bytes:
 Block body: up to 2048 bytes of file, then a 2-byte check. The check is the inverted 16-bit sum of the data with the carry added back. It matches all 71 blocks.
 The body is split into pieces of up to 242 bytes. Each piece starts with a 2-byte running total of body bytes sent so far.
 
-The file was 144677 bytes and starts with `PCBL`. It holds many smaller `PCBL` parts, probably digits and the background. (Guess)
-The layout and compression inside `PCBL` are not decoded, so FS1 X cannot build a valid file yet.
+The file was 144677 bytes and unpacks to 762168 bytes.
+
+### Inside the face file
+
+Worked out on the laptop from one recorded face. Numbers here are little-endian unless noted.
+Matched = checked against every part or picture in that one file. Another face could differ.
+`tools/unpack_face.py` does the unpacking.
+
+The file is 373 parts. Each part starts with 32 bytes:
+
+| Bytes | Meaning | Confidence |
+|---|---|---|
+| 0-3 | `PCBL` | Matched |
+| 4-15 | Three numbers: 0, 1, 0 | Seen, meaning unknown |
+| 16-19 | Full unpacked size | Matched |
+| 20-23 | Position of this part in the unpacked file | Matched |
+| 24-25 | Number of parts | Matched |
+| 26-27 | Part number, from 0 | Matched |
+| 28-29 | Unpacked size of this part, up to 2048 | Matched |
+| 30-31 | Packed size of this part | Matched |
+
+The packed data is QuickLZ level 3 (first byte `4F`). All 373 parts unpack to exactly the size they state. (Matched)
+
+Unpacked file:
+
+| Position | Content | Confidence |
+|---|---|---|
+| 0x000 | 512 bytes of settings | Not decoded |
+| 0x200 | Looks like a Realtek image header, first byte 9 | Guess |
+| 0x400 | Layer list, starts with `6B 35 09 5A` | Partly decoded |
+| 0x70C | Six byte pairs, probably what each layer shows | Guess |
+| 0x800 | Name `393-2`, and the base for picture positions | Matched |
+| 0x840 | 40 picture positions, counted from 0x800 | Matched |
+| 0x8E0 | Pictures, back to back | Matched |
+| last 16 bytes | Name again and `6B 35 09 5A` | Seen |
+
+Pictures have no header of their own. Colour is 16-bit RGB565, big-endian. (Matched: they draw correctly.)
+
+| Pictures | Size | Content |
+|---|---|---|
+| 0 | 300x367 | Preview |
+| 1 | 410x502 | Background |
+| 2-15 | 40x60 | 0 to 9, colon, dash, dot, slash |
+| 16-29 | 70x26 | Weekdays, Chinese then English, Sunday first |
+| 30-39 | 19x26 | Small 0 to 9 |
+
+Layers are 48 bytes each from 0x430. Bytes 12-15 are x and y, 20-23 width and height, 24-25 the first picture. (Matched against the preview layout)
+
+| Layer | x, y | First picture | Shows |
+|---|---|---|---|
+| 0 | 100, 45 | 2 | Hours |
+| 1 | 188, 45 | 12 | Colon |
+| 2 | 233, 45 | 2 | Minutes |
+| 3 | 120, 129 | 16 | Weekday |
+| 4 | 253, 129 | 30 | Day of month |
+
+Still unknown: the settings at 0x000, most of the 0x200 header, and whether the watch checks a face before using it.
+FS1 X has never sent a face file. Sending one needs the owner's yes first.
 
 ## Realtek information block (`d0ff`)
 
