@@ -337,7 +337,7 @@ object WatchLink {
         quietUntil = 0; if (notices.isNotEmpty()) again(200)
         ui.removeCallbacks(noReadings); say("Watch: readings, ${body.size} bytes, battery byte ${body.getOrNull(92)}, filled at " + body.indices.filter { body[it] != 0.toByte() }.joinToString(","))
         val r = Readings.decode(body)
-        if (r == null) todayNote = "The watch’s answer wasn’t in the expected form." else { today = r; todayAt = System.currentTimeMillis() }
+        if (r == null) todayNote = "The watch’s answer wasn’t in the expected form." else { today = r; todayAt = System.currentTimeMillis(); Store.addDay(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()), r.steps) }
     }
     private fun heard(reply: String) {
         val transfer = Regex("AT\\+(SUM:\\d{1,3}|FSS:\\d{1,3},\\d{1,3})").matches(reply)

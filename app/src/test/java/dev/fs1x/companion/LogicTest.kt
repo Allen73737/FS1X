@@ -120,6 +120,25 @@ class LogicTest {
         assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(331, 45) }, 0) }
     }
 
+    @Test fun everyShapeStaysOnFiniteGround() {
+        val at = FloatArray(2)
+        for (shape in Face.SHAPES) for (t in listOf(0f, 3f, 500f, 9000f)) for (j in 0..20) for (i in 0..9) {
+            FaceArt.point(shape, j / 20f, i / 9f, i, t, 2.5f, 1.6f, at); assertTrue("$shape $t", at.all { it.isFinite() && it in -1500f..2000f })
+        }
+    }
+
+    @Test fun calculatorFollowsTheUsualOrder() {
+        assertEquals(14.0, Sum.of("2+3×4")!!, 1e-9); assertEquals(20.0, Sum.of("(2+3)×4")!!, 1e-9); assertEquals(-1.5, Sum.of("−3÷2")!!, 1e-9); assertEquals(5.0, Sum.of("50%×10")!!, 1e-9)
+        for (bad in listOf("", "2+", "(2", "2)", "1÷0", "1.2.3", "+")) assertNull(bad, Sum.of(bad))
+        assertEquals("0.3", Sum.show(Sum.of("0.1+0.2")!!)); assertEquals("−1200", Sum.show(-1200.0)); assertEquals("0", Sum.show(0.0))
+        assertEquals("a shown answer can be used again", -1200.0, Sum.of(Sum.show(-1200.0))!!, 0.0)
+    }
+
+    @Test fun goalIsNeverInvented() {
+        val w = Widget("goal", 50f, 50f)
+        assertEquals("--%", FaceArt.value(w, Live())); assertEquals("--%", FaceArt.value(w, Live(goal = 8000))); assertEquals("50%", FaceArt.value(w, Live(steps = 4000, goal = 8000)))
+    }
+
     /** The bytes Fastrack sent for a made-up message on 31 December 2026. */
     @Test fun noticeMatchesFastrack() {
         val (head, body) = WatchProtocol.notice("FS1X TEST", "ABCDEFGH 12345", 0x6B355BCB)

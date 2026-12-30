@@ -16,6 +16,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -39,9 +40,11 @@ import kotlin.math.roundToInt
     val talk = rememberSpeech { design(it) }
 
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
-        Box(Modifier.fillMaxWidth(), Alignment.Center) { Box(Modifier.clip(RoundedCornerShape21).background(Color(0xFF191C1D)).padding(7.dp)) { WatchFace(if (aod) f.alwaysOn() else f, Modifier.height(230.dp), true) } }
+        // The watch bounces when another design is put on.
+        val pop = remember { androidx.compose.animation.core.Animatable(1f) }; LaunchedEffect(f.name) { pop.snapTo(.84f); pop.animateTo(1f, androidx.compose.animation.core.spring(.42f, 260f)) }
+        Box(Modifier.fillMaxWidth().graphicsLayer { scaleX = pop.value; scaleY = pop.value }, Alignment.Center) { Box(Modifier.clip(RoundedCornerShape21).background(Brush.linearGradient(listOf(Color(0xFF70777A), Color(0xFF2B2F31), Color(0xFF191C1D), Color(0xFF4B5153)))).padding(3.dp).clip(RoundedCornerShape21).background(Color(0xFF050606)).padding(6.dp)) { WatchFace(if (aod) f.alwaysOn() else f, Modifier.height(230.dp), true) } }
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp).padding(top = 8.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Choice("Always-on", aod) { aod = !aod }; Quiet("Undo", undo.isNotEmpty()) { Store.pickFace(undo.removeAt(undo.lastIndex)); changedAt = 0 }; Go("Save") { Store.saveFace(if (Face.PRESETS.any { it.name == f.name }) f.copy(name = ("My " + f.name).take(18)).also(Store::pickFace) else f); note = "Saved on this phone" } }
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 8.dp, bottom = 28.dp), Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 8.dp, bottom = 170.dp), Arrangement.spacedBy(10.dp)) {
             if (aod) { var lit by remember { mutableFloatStateOf(0f) }; LaunchedEffect(f) { delay(250); lit = withContext(Dispatchers.Default) { FaceArt.lit(f.alwaysOn(), now()) } }
                 Small("${"%.1f".format(lit)}% of the screen is lit. " + if (lit > 15) "That is over 15%, the usual limit. Try fewer lines or a thinner weight." else "That is under 15%, the usual limit for always-on.") }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Input(ask, "Describe a face", Modifier.weight(1f)) { ask = it }; if (ask.isBlank()) Quiet("Talk", !busy) { talk() } else Go("Make", !busy) { design(ask) } }
@@ -54,6 +57,7 @@ import kotlin.math.roundToInt
                     Wrap {
                         Quiet("Copy design") { c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("FS1 X face", f.json().toString())); note = "Design copied" }
                         Quiet("Paste design") { val t = c.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(c)?.toString(); try { set(Face.clean(JSONObject(t!!))); note = "Design pasted" } catch (e: Exception) { note = "That isn’t a face design" } }
+                        Quiet("Use as phone wallpaper") { Store.pickWall(f); c.openWallpaper() }
                         Quiet("Share picture") { scope.launch { picture(c, f, now()) } }
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }
@@ -112,7 +116,7 @@ private val RoundedCornerShape21 = androidx.compose.foundation.shape.RoundedCorn
     var i by remember { mutableIntStateOf(0) }; val z = f.w.getOrNull(i)
     fun put(n: Widget) = set(f.copy(w = f.w.toMutableList().also { it[i] = n }))
     Head("Add"); Wrap { Face.WIDGETS.forEach { (k, n) -> Choice(n, false) { if (f.w.size < 8) { set(f.copy(w = f.w + Widget(k, 50f, 62f, 24f, if (k == "text") "Your words" else ""))); i = f.w.size } } } }
-    Small("Steps, step goal and heart show “--” until the watch’s health data is decoded.")
+    Small("Steps, step goal and heart show “--” until FS1 X has read them from your watch.")
     if (f.w.isNotEmpty()) { Head("On this face"); Wrap { f.w.forEachIndexed { n, w -> Choice(Face.WIDGETS.getValue(w.k), n == i) { i = n } } } }
     if (z != null) {
         if (z.k == "text") Input(z.text, "Words") { put(z.copy(text = it.take(24))) }

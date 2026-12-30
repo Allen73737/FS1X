@@ -30,6 +30,11 @@ object Store {
     var toWrist by mutableStateOf(true); private set
     /** Messages go from FS1 X to the watch over Bluetooth, without Fastrack. */
     var direct by mutableStateOf(false); private set
+    /** Steps by day (yyyy-MM-dd), only as read from the watch. */
+    var days by mutableStateOf(mapOf<String, Int>()); private set
+    var goal by mutableIntStateOf(8000); private set
+    /** The design used for the moving phone wallpaper. */
+    var wall by mutableStateOf(Face()); private set
     var useNotes by mutableStateOf(false); private set
     var useCalendar by mutableStateOf(false); private set
     var spoken by mutableStateOf(false); private set
@@ -50,6 +55,9 @@ object Store {
         faceProved = p.getBoolean("faceProved", false)
         battery = p.getInt("battery", -1).takeIf { it >= 0 }; batteryAt = p.getLong("batteryAt", 0)
         face = try { Face.clean(JSONObject(p.getString("face", "{}")!!)) } catch (e: Exception) { Face() }
+        wall = try { Face.clean(JSONObject(p.getString("wall", "{}")!!)) } catch (e: Exception) { Face() }
+        goal = p.getInt("goal", 8000)
+        days = try { JSONObject(p.getString("days", "{}")!!).let { j -> j.keys().asSequence().associateWith { j.getInt(it) } } } catch (e: Exception) { emptyMap() }
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
@@ -73,6 +81,10 @@ object Store {
     var faceProved by mutableStateOf(false); private set
     fun proveFace() { faceProved = true; p.edit().putBoolean("faceProved", true).apply() }
     fun setBattery(pc: Int, at: Long) { battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply() }
+    fun aim(n: Int) { goal = n.coerceIn(1000, 50_000); p.edit().putInt("goal", goal).apply() }
+    fun pickWall(f: Face) { wall = f; p.edit().putString("wall", f.json().toString()).apply() }
+    /** Keeps the highest reading of a day, for the last 90 days with one. */
+    fun addDay(day: String, steps: Int) { days = (days + (day to maxOf(steps, days[day] ?: 0))).toSortedMap().entries.toList().takeLast(90).associate { it.key to it.value }; p.edit().putString("days", JSONObject(days).toString()).apply() }
     fun pickFace(f: Face) { face = f; p.edit().putString("face", f.json().toString()).apply() }
     fun saveFace(f: Face) { faces.removeAll { it.name == f.name }; faces.add(0, f); while (faces.size > 40) faces.removeAt(faces.lastIndex); put("faces", faces.map { it.json() }) }
     fun deleteFace(f: Face) { faces.removeAll { it.name == f.name }; put("faces", faces.map { it.json() }) }

@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -29,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
@@ -42,61 +39,6 @@ import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
 import java.io.File
 import java.util.*
-
-/* Home */
-@Composable fun HomeScreen(settings: () -> Unit, go: (Int) -> Unit) {
-    val c = LocalContext.current; val scope = rememberCoroutineScope(); val t by rememberTime()
-    val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) WatchLink.connect(c) else c.toast("FS1 X needs Nearby devices to reach your watch") }
-    var city by remember { mutableStateOf(Store.city) }; var editCity by remember { mutableStateOf(false) }; var loading by remember { mutableStateOf(false) }
-    fun weather(name: String) { if (name.isBlank() || loading) return; loading = true; scope.launch { try { Store.setWeather(name.trim(), Weather.load(name.trim())); editCity = false } catch (e: AiError) { c.toast(e.message!!) } finally { loading = false } } }
-    LaunchedEffect(Unit) { if (Store.city.isNotEmpty()) weather(Store.city) }
-    Page("FS1 X", action = { IconButton(settings) { Icon(Icons.Default.Settings, "Settings") } }) {
-        Box(Modifier.fillMaxWidth().height(300.dp).clip(RoundedCornerShape(34.dp)).background(androidx.compose.ui.graphics.Color.Black)) {
-            Canvas(Modifier.fillMaxSize()) {
-                val k = size.width / FaceArt.W
-                scale(k, k, androidx.compose.ui.geometry.Offset.Zero) { drawIntoCanvas { n -> n.nativeCanvas.save(); n.nativeCanvas.translate(0f, -60f); FaceArt.light(n.nativeCanvas, Store.face.copy(shape = "Ribbon", ly = 67f, lx = 50f, lines = 26, glow = 1f), t); n.nativeCanvas.restore() } }
-            }
-            Column(Modifier.padding(24.dp).fillMaxSize()) {
-                Text("Watch battery", color = Soft)
-                Text(Store.battery?.let { "$it%" } ?: "--", fontSize = 84.sp, fontWeight = FontWeight(250), lineHeight = 88.sp)
-                Text(if (Store.batteryAt > 0) "Read ${dayClock(Store.batteryAt)}" else "Not read yet", color = Soft)
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    when (WatchLink.state) {
-                        Link.Off -> Go("Connect") { if (Build.VERSION.SDK_INT >= 31) allow.launch(Manifest.permission.BLUETOOTH_CONNECT) else WatchLink.connect(c) }
-                        Link.Connecting -> Quiet("Cancel") { WatchLink.disconnect() }
-                        Link.Ready -> if (WatchLink.faceSent != null) Text("Sending a face") else { Go("Refresh") { WatchLink.askBattery() }; Quiet("Disconnect") { WatchLink.disconnect() } }
-                    }
-                }
-            }
-        }
-        Text(WatchLink.status, style = MaterialTheme.typography.titleMedium)
-        if (WatchLink.state == Link.Ready && WatchLink.faceSent == null) Quiet("Find my watch") { c.toast(if (WatchLink.find()) "Asked your watch to call out" else "Couldn’t reach the watch. Try again.") }
-        if (WatchLink.state == Link.Off) Small("If it doesn’t connect, close and reopen Fastrack Smart World, then try again. When Fastrack isn’t running, the watch may end the connection after about a minute.")
-        if (Store.focusEnds > 0) { var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-            val left = ((Store.focusEnds - now) / 1000).coerceAtLeast(0); Tile { Head("Focus: %d:%02d left".format(left / 60, left % 60)); Quiet("Stop") { Focus.stop(c) } } }
-        Tile {
-            if (Store.weather.first.isNotEmpty() && !editCity) { Text(Store.weather.first, fontSize = 42.sp, fontWeight = FontWeight(250)); Small(Store.weather.second); Quiet("Change city") { editCity = true } }
-            else { Head("Weather"); Input(city, "Your city") { city = it }; Small("Only the city is sent, to Open-Meteo."); Go(if (loading) "Loading…" else "Show weather", !loading) { weather(city) } }
-        }
-        val events = if (Store.useCalendar) Agenda.today(c) else emptyList()
-        if (events.isNotEmpty() || Store.reminders.isNotEmpty()) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }
-        Tile {
-            Head("Today on your watch")
-            val r = WatchLink.today
-            if (r == null) Small(WatchLink.todayNote) else {
-                Text("%,d steps".format(r.steps), fontSize = 42.sp, fontWeight = FontWeight(250))
-                Text("Heart rate: " + (r.heartRate?.let { "$it bpm" } ?: "no reading"))
-                if (r.heartMin != null && r.heartMax != null) Small("Lowest ${r.heartMin}, highest ${r.heartMax}")
-                Text("Blood oxygen: " + (r.oxygen?.let { "$it%" } ?: "no reading"))
-                Text("Sleep: " + (r.sleepMinutes?.let { "${it / 60} h ${it % 60} min" } ?: "no reading"))
-                Small("Read ${dayClock(WatchLink.todayAt)}. Calories ${r.calories}, distance ${r.distance}: units not confirmed yet.")
-            }
-        }
-        if (!Ai.ready()) Tile(onClick = settings) { Head("Set up AI"); Small("Add your own key to use summaries, the assistant, translation and AI faces.") }
-        if (!Store.summariesOn) Tile(onClick = { go(1) }) { Head("Set up message summaries"); Small("Choose which apps FS1 X may read.") }
-    }
-}
 
 /* Messages */
 @Composable fun MessagesScreen(settings: () -> Unit) {
@@ -124,10 +66,10 @@ import java.util.*
     var all by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { val pm = c.packageManager
         pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }.distinctBy { it.first }.filter { it.first != c.packageName }.sortedBy { it.second.lowercase() } } }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) { IconButton(done) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }; Text("Choose apps", style = MaterialTheme.typography.headlineMedium) }
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Round("back", "Back", done); Text("Choose apps", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineMedium) }
         Input(find, "Find an app") { find = it }
-        LazyColumn { items(all.filter { it.second.contains(find, true) }, { it.first }) { (p, n) -> Toggle(n, null, p in Store.apps) { Store.toggleApp(p) } } }
+        LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) { items(all.filter { it.second.contains(find, true) }, { it.first }) { (p, n) -> Toggle(n, null, p in Store.apps) { Store.toggleApp(p) } } }
     }
 }
 
@@ -137,18 +79,19 @@ import java.util.*
     fun send(q: String) { if (q.isBlank() || Chat.busy) return; text = ""; scope.launch { Chat.send(c, q)?.let { if (Store.spoken) c.speak(it) } } }
     val talk = rememberSpeech { send(it) }
     LaunchedEffect(Chat.messages.size, Chat.busy) { if (Chat.messages.isNotEmpty()) list.animateScrollToItem(Chat.messages.size) }
-    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 12.dp)) {
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 14.dp).aboveDock()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Assistant", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
             if (Provider.entries.count { Ai.ready(it) } > 1) Choice("Council", Chat.council) { Chat.council = !Chat.council }
             if (Chat.messages.isNotEmpty()) TextButton({ Chat.messages.clear() }) { Text("Clear") }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-            if (Chat.messages.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Small("Ask anything, or try:")
+            if (Chat.messages.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.fillMaxWidth().height(330.dp), Alignment.Center) { Text("What do you need?", fontSize = 30.sp, fontWeight = FontWeight(300)) }
                 listOf("Remind me to drink water in 30 minutes", "Note: my project idea", "Focus for 25 minutes", "Plan my evening").forEach { q -> Quiet(q) { send(q) } } } }
-            items(Chat.messages) { m ->
-                Box(Modifier.fillMaxWidth(), if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
-                    Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(24.dp)).background(if (m.mine) Cream else Panel).padding(16.dp, 12.dp)) {
+            itemsIndexed(Chat.messages) { i, m ->
+                val k = remember { androidx.compose.animation.core.Animatable(if (i == Chat.messages.lastIndex) 0f else 1f) }; LaunchedEffect(Unit) { k.animateTo(1f, androidx.compose.animation.core.spring(.62f, 260f)) }
+                Box(Modifier.fillMaxWidth().graphicsLayer { val s = .7f + .3f * k.value; scaleX = s; scaleY = s; alpha = k.value.coerceIn(0f, 1f); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (m.mine) 1f else 0f, 1f) }, if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
+                    Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(28.dp)).background(if (m.mine) Cream else Panel).padding(16.dp, 12.dp)) {
                         if (m.from.isNotEmpty() && m.from != "error") Small(m.from)
                         SelectionContainer { Text(m.text, color = if (m.mine) Deep else if (m.from == "error") MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.White) }
                         if (!m.mine && m.from != "error" && m.from != "FS1 X") Row { TextButton({ c.toWrist("Assistant", m.text) }) { Text("To wrist") }; TextButton({ Store.addNote(m.text); c.toast("Saved to notes") }) { Text("Save") }; TextButton({ c.speak(m.text) }) { Text("Speak") } }
@@ -159,24 +102,12 @@ import java.util.*
         }
         Row(Modifier.padding(bottom = 10.dp), Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             Input(text, "Ask FS1 X", Modifier.weight(1f)) { text = it }
-            if (text.isBlank()) Quiet("Talk", !Chat.busy) { talk() } else FilledIconButton({ send(text) }, Modifier.size(52.dp), enabled = !Chat.busy) { Icon(Icons.AutoMirrored.Filled.Send, "Send") }
+            if (text.isBlank()) Quiet("Talk", !Chat.busy) { talk() } else Box(Modifier.press(androidx.compose.foundation.shape.CircleShape, if (Chat.busy) Field else Cream, !Chat.busy) { send(text) }.size(54.dp), Alignment.Center) { Glyph("send", "Send", 26.dp, Deep) }
         }
     }
 }
 
 /* Tools */
-@Composable fun ToolsScreen(assistant: () -> Unit) {
-    var tool by rememberSaveable { mutableStateOf("") }
-    BackHandler(tool.isNotEmpty()) { tool = "" }
-    val back: @Composable () -> Unit = { IconButton({ tool = "" }) { Icon(Icons.Default.Close, "Close") } }
-    when (tool) {
-        "Notes" -> NotesTool(back, assistant); "Reminders" -> RemindersTool(back); "Focus" -> FocusTool(back); "Briefing" -> BriefingTool(back); "Translator" -> TranslateTool(back); "AI Eyes" -> EyesTool(back)
-        else -> Page("Tools") {
-            listOf("Notes" to "Your second brain. Save a thought, ask for it weeks later.", "Reminders" to "A buzz at the right time.", "Focus" to "A timer that can silence your phone.", "Briefing" to "Your day in a few lines.",
-                "Translator" to "Speak, and read it in another language.", "AI Eyes" to "Ask about a photo.").forEach { (n, d) -> Tile(onClick = { tool = n }) { Head(n); Small(d) } }
-        }
-    }
-}
 @Composable fun NotesTool(back: @Composable () -> Unit, assistant: () -> Unit) {
     val c = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }; val talk = rememberSpeech { Store.addNote(it) }
     fun ask(q: String) { if (!Store.useNotes) { c.toast("Turn on “Let the assistant read my notes” first"); return }; assistant(); CoroutineScope(Dispatchers.Main).launch { Chat.send(c, q) } }
@@ -186,7 +117,7 @@ import java.util.*
         Tile { Toggle("Let the assistant read my notes", "Your notes are then sent to ${Store.provider.title} with each question.", Store.useNotes) { Store.notesInChat(it) }
             if (Store.notes.isNotEmpty()) Wrap { Quiet("Quiz me") { ask("Ask me one short quiz question based on my saved notes. Don’t give the answer until I reply.") }; Quiet("Find promises") { ask("Look through my saved notes and list anything I said I would do, with dates if there are any.") } } }
         if (Store.notes.isEmpty()) Small("No notes yet.")
-        Store.notes.forEach { n -> Tile { SelectionContainer { Text(n.text) }; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Small(dayClock(n.id)) }; TextButton({ c.toWrist("Note", n.text) }) { Text("To wrist") }; IconButton({ Store.removeNote(n) }) { Icon(Icons.Default.Delete, "Delete note") } } } }
+        Store.notes.forEach { n -> Tile { SelectionContainer { Text(n.text) }; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Small(dayClock(n.id)) }; TextButton({ c.toWrist("Note", n.text) }) { Text("To wrist") }; IconButton({ Store.removeNote(n) }) { Glyph("bin", "Delete note") } } } }
     }
 }
 @Composable fun RemindersTool(back: @Composable () -> Unit) {
@@ -200,13 +131,18 @@ import java.util.*
         }
         if (!Alarms.exact(c)) Tile { Small("Android may deliver reminders a few minutes late unless you allow exact alarms."); if (Build.VERSION.SDK_INT >= 31) Quiet("Allow exact alarms") { c.open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + c.packageName))) } }
         if (Store.reminders.isEmpty()) Small("No reminders set.")
-        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Icon(Icons.Default.Delete, "Delete reminder") } } } }
+        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Glyph("bin", "Delete reminder") } } } }
     }
 }
 @Composable fun FocusTool(back: @Composable () -> Unit) {
     val c = LocalContext.current; var min by rememberSaveable { mutableIntStateOf(25) }; var quiet by rememberSaveable { mutableStateOf(false) }
     Page("Focus", action = back) {
-        if (Store.focusEnds > 0) Tile { Head("Focus is running"); Small("It ends at ${clock(Store.focusEnds)}."); Go("Stop now") { Focus.stop(c) } }
+        if (Store.focusEnds > 0) {
+            var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
+            val left = ((Store.focusEnds - now) / 1000).coerceAtLeast(0)
+            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), Alignment.Center) { Ring(left / (min * 60f), Modifier.size(270.dp), 14.dp) { Text("%d:%02d".format(left / 60, left % 60), fontSize = 68.sp, fontWeight = FontWeight(250)) } }
+            Small("It ends at ${clock(Store.focusEnds)}."); Go("Stop now") { Focus.stop(c) }
+        }
         else {
             Wrap { listOf(15, 25, 45, 60, 90).forEach { m -> Choice("$m min", min == m) { min = m } } }
             Tile { Toggle("Silence my phone", "Uses Do Not Disturb, then turns it off again at the end.", quiet) { if (it && !Focus.canSilence(c)) { c.toast("Allow FS1 X to use Do Not Disturb, then come back"); c.open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } else quiet = it } }
@@ -263,7 +199,7 @@ import java.util.*
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun work(f: suspend () -> String) { busy = true; note = "Working…"; scope.launch { note = try { f() } catch (e: AiError) { e.message!! } finally { busy = false } } }
     fun load() = work { models = Ai.models(c, p); "Found ${models.size} models. Choose one below." }
-    Page("Settings", action = { IconButton(back) { Icon(Icons.Default.Close, "Close settings") } }) {
+    Page("Settings", action = { Round("close", "Close settings", back) }) {
         Tile {
             Head("AI provider")
             Wrap { Provider.entries.forEach { x -> Choice(x.title, p == x) { Store.pickProvider(x) } } }
@@ -283,7 +219,7 @@ import java.util.*
             Quiet("Notifications") { if (Build.VERSION.SDK_INT >= 33 && !Wrist.allowed(c)) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else c.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
-        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 1.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
+        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 2.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
         Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of backups."); Quiet("Delete everything") { wipe = true } }
     }
     if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces and AI keys. It can’t be undone.") })

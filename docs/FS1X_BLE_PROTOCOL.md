@@ -283,3 +283,13 @@ FS1 X sends none of the commands in this section. The owner has not approved the
 - A different key may pair the watch to a new owner or stop Fastrack working. Only the key already in use should ever be tried. (Guess)
 
 The key is private. Never write it into code, logs or these notes.
+
+## Moving watch faces
+
+Nothing here has been sent to the watch.
+
+- The Fastrack app has a video face builder (`getVideoDialBinFile`), but it is in the code for HiSilicon watches. The builder for Realtek watches makes one still background with number, weekday and status layers. (Matched)
+- So a video face made by that code must not be sent to this watch.
+- The layer list has a value for seconds (5). If the watch redraws that layer every second, ten small pictures used as its digits would move once a second. (Guess)
+- To stay within the size of the face the watch is known to accept, those pictures can be about 38x38 with slightly smaller weekdays, and the day of the month has to go. (Calculated)
+- `FaceFile.checked` refuses such a file today. Allowing it needs the owner's yes, and first a still face from FS1 X has to be seen on the watch.

@@ -8,7 +8,9 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 
 ## State
 
-- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio.
+- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio, clock, music controls, breathing, step trends, calculator, moving phone wallpaper.
+- The interface follows the prototype: one living light behind every screen (`LivingLight` in `Design.kt`), black, coloured by the chosen face. Shared pieces are in `Design.kt`, the launcher and small apps in `Apps.kt`.
+- The `AT+BDQ` pairing key is not approved. See "Staying connected" in the protocol notes.
 - `probe/` is the original small Java battery test (package `dev.fs1x.probe`). Version 0.2 was confirmed on the real watch on 30 December 2026. Keep it as a known-good reference.
 - The command allowlist is `WatchProtocol` in `app/src/main/java/dev/fs1x/companion/WatchLink.kt`, with tests in `LogicTest.kt`.
 - Steps are read from the watch. Heart rate, oxygen and sleep use the same reply but are not checked yet. It must never show invented readings.

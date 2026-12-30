@@ -39,7 +39,7 @@ data class Face(
             "Lagoon" to listOf("#5fd4e0", "#ffe9d6", "#ff7e6b"), "Rose" to listOf("#ffb3c7", "#fff0ee", "#c93a5e"), "Glacier" to listOf("#4f8dff", "#e8f8ff", "#7fe0ff"),
             "Meadow" to listOf("#d8f06a", "#f6ffe0", "#23a36b"), "Pearl" to listOf("#8f979b", "#ffffff", "#c9ced1"), "Ember" to listOf("#ff5a36", "#ffd1a1", "#8c1f3d"),
             "Mint" to listOf("#8ef0d0", "#f1fffb", "#2a8f9e"), "Dusk" to listOf("#f59ab5", "#ffd9a8", "#4d6fd6"), "Citrus" to listOf("#ffe14d", "#fffbe0", "#ff8a3c"), "Ocean" to listOf("#1fb6c9", "#c8fff4", "#2457c5"))
-        val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel")
+        val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel", "Aurora", "Galaxy", "Knot", "Veil")
         val CLOCKS = listOf("Digital", "Stack", "Split", "Analog", "Words")
         val FONTS = listOf("Clean", "Serif", "Mono", "Round", "Wide") // bundled with the app
         private val MORE_FONTS = listOf("Classic", "Couture", "Soft", "Elegant", "Grotesk", "Modern", "Art", "Tall", "Poster", "Block", "Tech", "Space", "Motor", "Dots", "Neon", "Hand")
@@ -80,7 +80,14 @@ data class Face(
 
         private fun f(name: String, pal: String = "Lagoon") = Face(name = name, colors = PALETTES.getValue(pal))
         private fun w(k: String, x: Int, y: Int, s: Int = 22) = Widget(k, x.toFloat(), y.toFloat(), s.toFloat())
-        val PRESETS: List<Face> by lazy { listOf(
+        /** Shapes that are at their best while moving. */
+        val MOVING: List<Face> by lazy { listOf(
+            f("Knot").copy(shape = "Knot", ly = 50f, cs = 84f, cy = 50f, w = emptyList()),
+            f("Galaxy", "Dusk").copy(shape = "Galaxy", ly = 50f, lines = 33, cs = 96f, weight = 400, cy = 24f, w = listOf(w("date", 50, 90, 22))),
+            f("Aurora", "Mint").copy(shape = "Aurora", ly = 50f, lines = 36, speed = 1.2f, cy = 76f, w = listOf(w("date", 50, 91, 22))),
+            f("Veil", "Rose").copy(shape = "Veil", ly = 62f, lines = 34, font = "Serif", cy = 26f, w = listOf(w("date", 50, 43, 24)))
+        ) }
+        val PRESETS: List<Face> by lazy { MOVING + listOf(
             f("Ribbon"),
             f("Orbit").copy(shape = "Ring", ly = 50f, clock = "Analog", cy = 50f, w = listOf(w("date", 50, 92, 20))),
             f("Tall").copy(shape = "Column", ly = 50f, clock = "Stack", cs = 246f, weight = 350, cy = 50f, w = emptyList()),
@@ -121,7 +128,7 @@ Current face: ${now.json()}"""
 }
 
 /** Real values for widgets. Unknown readings show as "--", never as invented numbers. */
-class Live(val time: Calendar = Calendar.getInstance(), val next: String = "No events", val battery: Int? = null, val weather: String = "", val steps: Int? = null, val heart: Int? = null)
+class Live(val time: Calendar = Calendar.getInstance(), val next: String = "No events", val battery: Int? = null, val weather: String = "", val steps: Int? = null, val heart: Int? = null, val goal: Int = 0)
 
 object FaceArt {
     const val W = 410f; const val H = 502f
@@ -151,38 +158,50 @@ object FaceArt {
     private fun gradient(q: Face, x0: Float = 20f, y0: Float = 60f, x1: Float = 390f, y1: Float = 440f) =
         LinearGradient(x0, y0, x1, y1, q.colors.map(Face::argb).toIntArray(), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
 
-    /** Line for line the ribbon formulas from the prototype. */
-    fun light(c: Canvas, q: Face, time: Float, detail: Int = 72) {
-        if (q.lines == 0 || q.glow == 0f) return
-        val t = time * q.speed; val a = q.amp; val z = q.size; val full = (PI * 2).toFloat()
-        val ox = (q.lx - 50) * 4.1f; val oy = (q.ly - 50) * 5.02f
+    /** Where line [u] of a shape is at [s] along its length. The first eight are line for line the formulas from the prototype. */
+    fun point(shape: String, s: Float, u: Float, i: Int, t: Float, a: Float, z: Float, out: FloatArray) {
+        val full = (PI * 2).toFloat(); val r = s * full; val x: Float; val y: Float
+        when (shape) {
+            "Ribbon", "Column" -> {
+                val f = (sin(s * 3.1f + t * .5f + u * 1.4f) * 58 + sin(s * 6.3f - t * .33f + u * 3) * 20 + (u - .5f) * 120 * sin(s * 2.6f + t * .24f)) * a
+                if (shape == "Column") { x = 205 + f * 1.5f; y = s * 542 - 20 } else { x = s * 450 - 20; y = 251 + f }
+            }
+            "Dunes" -> { x = s * 450 - 20; y = 66 + u * 370 + (sin(s * 5 + u * 6 + t * .5f) * 26 + sin(s * 11 - t * .4f + u * 9) * 10) * a }
+            "Helix" -> { val h = s * 7 + t * .8f + (i % 2) * PI.toFloat(); x = 205 + (sin(h) * 88 + (u - .5f) * 70 * cos(h)) * a; y = s * 542 - 20 }
+            "Burst" -> { val b = u * full + sin(t * .3f + s * 2.2f) * .4f * a; val d = (26 + s * 215) * z; x = 205 + cos(b) * d; y = 251 + sin(b) * d }
+            "Aurora" -> { x = u * 470 - 30 + (sin(s * 3 + u * 5 + t * .5f) * 34 + sin(s * 7 - t * .35f + u * 11) * 12) * a; y = 40 + s * (300 + 90 * sin(u * 9 + t * .4f)) * z + 20 * sin(u * 6 + t * .3f) }
+            "Galaxy" -> { val b = (i % 3) * full / 3 + u * 1.5f + s * 4.4f * a + t * .22f; val d = (10 + s.pow(.8f) * 225) * z; x = 205 + cos(b) * d; y = 251 + sin(b) * d * .8f }
+            "Knot" -> { val d = (118 + (26 + u * 46) * cos(r * 3 + t * .5f + u * 1.2f) * a) * z; val b = r * 2 + t * .12f; x = 205 + cos(b) * d; y = 251 + sin(b) * d }
+            "Veil" -> { x = s * 450 - 20; y = 251 + (sin(s * 4.2f + t * .45f) * 70 + (u - .5f) * 250 * sin(s * PI.toFloat()) * sin(s * 3.3f - t * .3f + u * 2.2f) + sin(s * 9 + t * .6f + u * 5) * 8) * a }
+            else -> {
+                val d = when (shape) {
+                    "Ring" -> 150 + ((u - .5f) * 46 * sin(r * 2 + t * .7f) + sin(r * 3 - t * .9f + u * 2) * 9) * a
+                    "Bloom" -> (36 + u * 135) * (.78f + .24f * a * sin(r * 6 + t * .4f + u * 2.2f))
+                    else -> (24 + u * 190) * (1 + .06f * a * sin(t + u * 8)) / (cos(r).pow(4) + sin(r).pow(4)).pow(.25f)
+                }
+                val b = if (shape == "Tunnel") r + u * .7f * a + t * .1f else r
+                x = 205 + cos(b) * d * z; y = 251 + sin(b) * d * z
+            }
+        }
+        out[0] = x; out[1] = y
+    }
+
+    /** Draws the light. While [mix] is below 1 it is part way from the shape [from] to the design's own. */
+    fun light(c: Canvas, q: Face, time: Float, detail: Int = 72, from: String = q.shape, mix: Float = 1f) {
+        if (q.lines == 0 || q.glow <= 0f) return
+        val t = time * q.speed; val ox = (q.lx - 50) * 4.1f; val oy = (q.ly - 50) * 5.02f; val change = mix < 1f && from != q.shape
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = q.thick; strokeJoin = Paint.Join.ROUND; shader = gradient(q); xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
-        val path = Path()
+        val path = Path(); val at = FloatArray(2); val old = FloatArray(2)
+        // The knot winds twice round, so it needs more steps to look smooth.
+        val steps = if (q.shape == "Knot" || (change && from == "Knot")) detail * 2 else detail
         for (i in 0 until q.lines) {
             val u = if (q.lines > 1) i / (q.lines - 1f) else .5f
             p.alpha = ((q.glow * (.1f + .62f * sin(u * 2.6f + .3f).pow(2))).coerceIn(0f, 1f) * 255).roundToInt()
             path.rewind()
-            for (j in 0..detail) {
-                val s = j / detail.toFloat(); val r = s * full; val x: Float; val y: Float
-                when (q.shape) {
-                    "Ribbon", "Column" -> {
-                        val f = (sin(s * 3.1f + t * .5f + u * 1.4f) * 58 + sin(s * 6.3f - t * .33f + u * 3) * 20 + (u - .5f) * 120 * sin(s * 2.6f + t * .24f)) * a
-                        if (q.shape == "Column") { x = 205 + f * 1.5f; y = s * 542 - 20 } else { x = s * 450 - 20; y = 251 + f }
-                    }
-                    "Dunes" -> { x = s * 450 - 20; y = 66 + u * 370 + (sin(s * 5 + u * 6 + t * .5f) * 26 + sin(s * 11 - t * .4f + u * 9) * 10) * a }
-                    "Helix" -> { val h = s * 7 + t * .8f + (i % 2) * PI.toFloat(); x = 205 + (sin(h) * 88 + (u - .5f) * 70 * cos(h)) * a; y = s * 542 - 20 }
-                    "Burst" -> { val b = u * full + sin(t * .3f + s * 2.2f) * .4f * a; val d = (26 + s * 215) * z; x = 205 + cos(b) * d; y = 251 + sin(b) * d }
-                    else -> {
-                        val d = when (q.shape) {
-                            "Ring" -> 150 + ((u - .5f) * 46 * sin(r * 2 + t * .7f) + sin(r * 3 - t * .9f + u * 2) * 9) * a
-                            "Bloom" -> (36 + u * 135) * (.78f + .24f * a * sin(r * 6 + t * .4f + u * 2.2f))
-                            else -> (24 + u * 190) * (1 + .06f * a * sin(t + u * 8)) / (cos(r).pow(4) + sin(r).pow(4)).pow(.25f)
-                        }
-                        val b = if (q.shape == "Tunnel") r + u * .7f * a + t * .1f else r
-                        x = 205 + cos(b) * d * z; y = 251 + sin(b) * d * z
-                    }
-                }
-                if (j == 0) path.moveTo(x + ox, y + oy) else path.lineTo(x + ox, y + oy)
+            for (j in 0..steps) {
+                val s = j / steps.toFloat(); point(q.shape, s, u, i, t, q.amp, q.size, at)
+                if (change) { point(from, s, u, i, t, q.amp, q.size, old); at[0] = old[0] + (at[0] - old[0]) * mix; at[1] = old[1] + (at[1] - old[1]) * mix }
+                if (j == 0) path.moveTo(at[0] + ox, at[1] + oy) else path.lineTo(at[0] + ox, at[1] + oy)
             }
             c.drawPath(path, p)
         }
@@ -280,7 +299,7 @@ object FaceArt {
         fun d(f: String) = SimpleDateFormat(f, Locale.ENGLISH).apply { timeZone = live.time.timeZone }.format(live.time.time)
         return when (w.k) {
             "date" -> d("EEE d MMM"); "weekday" -> d("EEEE"); "day" -> d("d"); "month" -> d("MMMM"); "next" -> live.next
-            "steps" -> (live.steps?.let { "%,d".format(it) } ?: "--") + " steps"; "goal" -> "--%"; "heart" -> (live.heart?.toString() ?: "--") + " bpm"; "battery" -> (live.battery?.toString() ?: "--") + "%"; "weather" -> live.weather.ifEmpty { "--°" }
+            "steps" -> (live.steps?.let { "%,d".format(it) } ?: "--") + " steps"; "goal" -> (live.steps?.takeIf { live.goal > 0 }?.let { "${it * 100L / live.goal}" } ?: "--") + "%"; "heart" -> (live.heart?.toString() ?: "--") + " bpm"; "battery" -> (live.battery?.toString() ?: "--") + "%"; "weather" -> live.weather.ifEmpty { "--°" }
             "secs" -> d("ss"); "ampm" -> d("a"); "text" -> w.text.ifEmpty { "Hello" }; else -> ""
         }
     }

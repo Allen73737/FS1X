@@ -10,34 +10,31 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.*
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.ExperimentalTextApi
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.*
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import java.util.*
-
-val Teal = Color(0xFF12494D); val Deep = Color(0xFF0B2325); val Panel = Color(0xFF0C3639); val Field = Color(0xFF0A2D30)
-val Cream = Color(0xFFFFE9D6); val Coral = Color(0xFFFF7E6B); val Aqua = Color(0xFF5FD4E0); val Soft = Color(0xFFD3E8E7)
 
 class MainActivity : ComponentActivity() {
     private var voice: TextToSpeech? = null
@@ -59,66 +56,47 @@ fun Context.open(i: Intent) = try { startActivity(i) } catch (e: Exception) { to
 fun Context.share(t: String) = open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Share"))
 fun Context.toWrist(title: String, t: String) = toast(if (Store.direct) { WatchLink.notify(this, title, t); "Sending to your watch" } else if (Wrist.send(this, title, t)) "Sent as a phone notification. Your watch shows it if Fastrack passes it on." else "Allow notifications for FS1 X first, in Settings")
 
-@OptIn(ExperimentalTextApi::class)
-@Composable fun Look(content: @Composable () -> Unit) {
-    val c = LocalContext.current
-    val outfit = remember { FontFamily(listOf(250, 400, 500).map { Font("fonts/outfit.ttf", c.assets, FontWeight(it), FontStyle.Normal, FontVariation.Settings(FontVariation.weight(it))) }) }
-    val d = Typography()
-    fun TextStyle.o() = copy(fontFamily = outfit)
-    MaterialTheme(
-        colorScheme = darkColorScheme(primary = Cream, onPrimary = Deep, secondary = Coral, onSecondary = Deep, background = Teal, onBackground = Color.White, surface = Teal, onSurface = Color.White,
-            surfaceVariant = Panel, onSurfaceVariant = Soft, surfaceContainer = Deep, surfaceContainerHigh = Panel, surfaceContainerHighest = Field, secondaryContainer = Cream, onSecondaryContainer = Deep, outline = Color(0xFF6F9C9D), error = Color(0xFFFFB4A6)),
-        typography = Typography(headlineLarge = d.headlineLarge.o(), headlineMedium = d.headlineMedium.o(), titleLarge = d.titleLarge.o(), titleMedium = d.titleMedium.o().copy(fontSize = 18.sp), titleSmall = d.titleSmall.o(),
-            bodyLarge = d.bodyLarge.o(), bodyMedium = d.bodyMedium.o().copy(fontSize = 15.sp), bodySmall = d.bodySmall.o().copy(fontSize = 14.sp), labelLarge = d.labelLarge.o().copy(fontSize = 15.sp), labelMedium = d.labelMedium.o(), labelSmall = d.labelSmall.o())
-    ) { Surface(color = Teal, contentColor = Color.White, modifier = Modifier.fillMaxSize()) { content() } }
-}
+private val TABS = listOf("Home" to "face", "Messages" to "bell", "Assistant" to "spark", "Apps" to "grid", "Studio" to "brush")
+private const val SETTINGS = 5
 
 @Composable fun Shell() {
-    var tab by rememberSaveable { mutableIntStateOf(0) }
-    var settings by rememberSaveable { mutableStateOf(false) }
-    val tabs = listOf("Home" to Icons.Default.Home, "Messages" to Icons.Default.Email, "Assistant" to Icons.Default.Star, "Tools" to Icons.Default.Build, "Studio" to Icons.Default.Edit)
+    var tab by rememberSaveable { mutableIntStateOf(0) }; var settings by rememberSaveable { mutableStateOf(false) }
+    val screen = if (settings) SETTINGS else tab; val kept = rememberSaveableStateHolder()
+    // The light opens once when the app starts.
+    var woke by rememberSaveable { mutableStateOf(false) }; LaunchedEffect(Unit) { woke = true }
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val working = Chat.busy || WatchLink.state == Link.Connecting || WatchLink.faceSent != null
     BackHandler(settings || tab != 0) { if (settings) settings = false else tab = 0 }
-    Scaffold(containerColor = Teal, bottomBar = {
-        NavigationBar(containerColor = Deep) {
-            tabs.forEachIndexed { i, (n, icon) -> NavigationBarItem(!settings && tab == i, { tab = i; settings = false }, { Icon(icon, null) }, label = { Text(n, maxLines = 1) },
-                colors = NavigationBarItemDefaults.colors(indicatorColor = Cream, selectedIconColor = Deep, selectedTextColor = Cream, unselectedIconColor = Soft, unselectedTextColor = Soft)) }
+    Box(Modifier.fillMaxSize().background(Night)) {
+        LivingLight(
+            when (screen) { 0 -> Store.face.shape; 1 -> "Veil"; 2 -> "Bloom"; 3 -> "Galaxy"; 4 -> "Aurora"; else -> "Column" },
+            if (!woke) 0f else when (screen) { 0 -> 1f; 2 -> if (Chat.messages.isEmpty()) .9f else .4f; 4 -> .15f; else -> .42f },
+            when (screen) { 0 -> .3f; 2 -> .42f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (woke) 1f else .3f)
+        AnimatedContent(screen, Modifier.fillMaxSize().statusBarsPadding().imePadding(), transitionSpec = {
+            val d = if (targetState > initialState) 1 else -1
+            (fadeIn(tween(280, 80)) + scaleIn(spring(.78f, 300f), .88f) + slideInHorizontally(spring(.82f, 300f)) { it / 4 * d }) togetherWith
+                (fadeOut(tween(170)) + scaleOut(tween(260), .92f) + slideOutHorizontally(tween(260)) { -it / 5 * d }) using SizeTransform(false)
+        }, label = "screen") { s ->
+            kept.SaveableStateProvider(s) {
+                when (s) { 0 -> HomeScreen({ settings = true }) { tab = it }; 1 -> MessagesScreen { settings = true }; 2 -> AssistantScreen(); 3 -> AppsScreen { tab = 2 }; 4 -> StudioScreen(); else -> SettingsScreen { settings = false } }
+            }
         }
-    }) { pad ->
-        Box(Modifier.padding(pad).consumeWindowInsets(pad).imePadding().fillMaxSize()) {
-            if (settings) SettingsScreen { settings = false }
-            else when (tab) { 0 -> HomeScreen({ settings = true }) { tab = it }; 1 -> MessagesScreen { settings = true }; 2 -> AssistantScreen(); 3 -> ToolsScreen { tab = 2 }; else -> StudioScreen() }
+        AnimatedVisibility(!typing, Modifier.align(Alignment.BottomCenter), slideInVertically(spring(.7f, 300f)) { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
+            Dock(if (settings) -1 else tab) { tab = it; settings = false }
         }
     }
 }
 
-/* Shared pieces */
-@Composable fun Page(title: String, sub: String? = null, action: (@Composable () -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 12.dp, bottom = 28.dp), Arrangement.spacedBy(12.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) { Text(title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() }); if (sub != null) Text(sub, color = Soft, style = MaterialTheme.typography.bodyMedium) }
-            action?.invoke()
+/** The bar at the bottom. The chosen screen opens up into a pill with its name. */
+@Composable private fun Dock(now: Int, pick: (Int) -> Unit) = Row(Modifier.navigationBarsPadding().padding(bottom = 12.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFF1D2123)).padding(7.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+    TABS.forEachIndexed { i, (name, icon) ->
+        val on = i == now; val fill by animateColorAsState(if (on) Cream else Color(0xFF1D2123), label = "fill"); val ink by animateColorAsState(if (on) Deep else Soft, label = "ink")
+        Row(Modifier.press(RoundedCornerShape(27.dp), fill, kind = Role.Tab) { pick(i) }.semantics { selected = on; if (!on) contentDescription = name }.height(54.dp).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+            Glyph(icon, size = 26.dp, tint = ink)
+            AnimatedVisibility(on, enter = expandHorizontally(spring(.7f, 400f)) + fadeIn(tween(200, 90)), exit = shrinkHorizontally(spring(1f, 500f)) + fadeOut(tween(90))) { Text(name, Modifier.padding(start = 9.dp), color = Deep, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge) }
         }
-        body()
     }
 }
-@Composable fun Tile(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, body: @Composable ColumnScope.() -> Unit) {
-    val m = modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp)).background(Panel)
-    Column((if (onClick != null) m.clickable(onClick = onClick) else m).padding(18.dp), Arrangement.spacedBy(8.dp), content = body)
-}
-@Composable fun Small(t: String, color: Color = Soft) = Text(t, color = color, style = MaterialTheme.typography.bodyMedium)
-@Composable fun Head(t: String) = Text(t, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-@Composable fun Go(t: String, enabled: Boolean = true, onClick: () -> Unit) = Button(onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp)) { Text(t) }
-@Composable fun Quiet(t: String, enabled: Boolean = true, onClick: () -> Unit) = FilledTonalButton(onClick, enabled = enabled, modifier = Modifier.heightIn(min = 48.dp), colors = ButtonDefaults.filledTonalButtonColors(Color(0xFF1B565A), Color.White)) { Text(t) }
-@Composable fun Toggle(title: String, sub: String?, on: Boolean, set: (Boolean) -> Unit) = Row(Modifier.fillMaxWidth().clickable { set(!on) }.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f).padding(end = 12.dp)) { Text(title); if (sub != null) Small(sub) }
-    Switch(on, set, colors = SwitchDefaults.colors(checkedTrackColor = Coral, checkedThumbColor = Color.White, uncheckedTrackColor = Field))
-}
-@Composable fun Input(value: String, label: String, modifier: Modifier = Modifier.fillMaxWidth(), lines: Int = 1, change: (String) -> Unit) = OutlinedTextField(value, change, modifier, label = { Text(label) }, minLines = lines, maxLines = maxOf(lines, 5), singleLine = lines == 1, shape = RoundedCornerShape(18.dp),
-    colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = Field, unfocusedContainerColor = Field, unfocusedBorderColor = Color.Transparent, focusedLabelColor = Cream, unfocusedLabelColor = Soft))
-@OptIn(ExperimentalLayoutApi::class)
-@Composable fun Wrap(body: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { body() }
-@Composable fun Choice(t: String, on: Boolean, pick: () -> Unit) = FilterChip(on, pick, { Text(t) }, Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(22.dp),
-    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0xFF1B565A), labelColor = Color.White, selectedContainerColor = Cream, selectedLabelColor = Deep), border = null)
 
 /** Uses the phone's own speech screen, so FS1 X never needs microphone access. */
 @Composable fun rememberSpeech(got: (String) -> Unit): () -> Unit {
@@ -131,7 +109,7 @@ fun Context.toWrist(title: String, t: String) = toast(if (Store.direct) { WatchL
 @Composable fun rememberTime(run: Boolean = true): State<Float> {
     val c = LocalContext.current; val t = remember { mutableFloatStateOf(3f) }
     LaunchedEffect(run) {
-        if (!run || android.provider.Settings.Global.getFloat(c.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f) return@LaunchedEffect
+        if (!run || still(c)) return@LaunchedEffect
         var last = 0L
         while (true) withFrameNanos { if (last != 0L) t.floatValue += ((it - last) / 1e9f).coerceAtMost(.05f); last = it }
     }
@@ -139,13 +117,13 @@ fun Context.toWrist(title: String, t: String) = toast(if (Store.direct) { WatchL
 }
 @Composable fun live(): () -> Live {
     val c = LocalContext.current
-    val next = remember(Store.useCalendar) { Agenda.today(c).firstOrNull()?.let { clock(it.first) + " " + it.second.take(16) } ?: "No events" }
-    return { Live(Calendar.getInstance(), next, Store.battery, Store.weather.first, WatchLink.today?.steps, WatchLink.today?.heartRate) }
+    val next = remember(Store.useCalendar) { (if (Store.useCalendar) Agenda.today(c) else emptyList()).firstOrNull()?.let { clock(it.first) + " " + it.second.take(16) } ?: "No events" }
+    return { Live(Calendar.getInstance(), next, Store.battery, Store.weather.first, WatchLink.today?.steps, WatchLink.today?.heartRate, Store.goal) }
 }
 @Composable fun WatchFace(f: Face, modifier: Modifier, moving: Boolean = false) {
-    val t by rememberTime(moving); val now = live()
+    val t = rememberTime(moving); val now = live()
     Canvas(modifier.aspectRatio(FaceArt.W / FaceArt.H).clip(RoundedCornerShape(percent = 21)).semantics { contentDescription = "Watch face ${f.name}" }) {
-        val time = if (moving) t else 3f
-        scale(size.width / FaceArt.W, size.height / FaceArt.H, androidx.compose.ui.geometry.Offset.Zero) { drawIntoCanvas { FaceArt.draw(it.nativeCanvas, f, time, now(), if (moving) 72 else 28) } }
+        val time = if (moving) t.value else 3f
+        scale(size.width / FaceArt.W, size.height / FaceArt.H, Offset.Zero) { drawIntoCanvas { FaceArt.draw(it.nativeCanvas, f, time, now(), if (moving) 72 else 28) } }
     }
 }
