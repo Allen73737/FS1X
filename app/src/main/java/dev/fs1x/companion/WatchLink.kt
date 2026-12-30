@@ -86,7 +86,7 @@ object WatchLink {
     private enum class Step { None, Asked, Blocks, Finishing }
     private var step = Step.None
     private var blocks = emptyList<List<ByteArray>>()
-    private var block = 0; private var piece = 0; private var tries = 0; private var heardStart = false; private var taken = false; private var test = false
+    private var block = 0; private var piece = 0; private var tries = 0; private var heardStart = false; private var taken = false; private var installed = 0; private var test = false
     private val faceStuck = Runnable { endFace(false, "The watch stopped answering at ${((faceSent ?: 0f) * 100).toInt()}%. Check that the watch still works, then try again.") }
     private val timeout = Runnable { if (state != Link.Ready) fail("Couldn’t connect. Force stop Fastrack Smart World, then try again.") }
     private val noAnswer = Runnable { if (!answered) { say("No battery answer after 8 seconds"); status = "Connected, but the watch didn’t answer" } }
@@ -145,7 +145,7 @@ object WatchLink {
         }
         if (faceNote.isNotEmpty() || g == null) return
         blocks = try { FaceFile.checked(file) } catch (e: RuntimeException) { faceNote = "This isn’t a face for your watch, so it wasn’t sent."; return }
-        block = 0; piece = 0; tries = 0; heardStart = false; taken = false; test = isTest; step = Step.Asked; faceSent = 0f; faceNote = "Asking the watch…"
+        block = 0; piece = 0; tries = 0; heardStart = false; taken = false; installed = 0; test = isTest; step = Step.Asked; faceSent = 0f; faceNote = "Asking the watch…"
         listOf(noAnswer, noReadings).forEach(ui::removeCallbacks)
         g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         if (send(g, WatchProtocol.FACE)) ui.postDelayed(faceStuck, 10_000) else endFace(false, "Android could not start the transfer. Nothing was sent.")
@@ -179,11 +179,17 @@ object WatchLink {
         else { step = Step.Finishing; faceNote = "Sent. The watch is putting it in place…"; ui.postDelayed(faceStuck, 90_000) }
     }
     private fun faceReply(reply: String) {
+        if (step != Step.None && reply.startsWith("AT+FSS:23,")) {
+            installed = reply.substringAfter(",").toInt()
+            if (step == Step.Finishing) { faceNote = "Sent. The watch is installing it: $installed%"; ui.removeCallbacks(faceStuck); ui.postDelayed(faceStuck, 60_000) }
+            return
+        }
         when {
             step == Step.Asked && reply == WatchProtocol.FACE -> heardStart = true
             step == Step.Asked && reply.startsWith("AT+SUM") -> endFace(false, "The watch said no. Nothing was sent.")
             step == Step.Asked && heardStart && reply == "AT+FSS:25,1" -> { step = Step.Blocks; ui.removeCallbacks(faceStuck); ui.postDelayed(faceStuck, 10_000); say("Sending ${blocks.size} face blocks"); facePiece() }
-            step == Step.Finishing && reply == "AT+FSS:25,0" -> endFace(true, "Done. The watch says it has the face.")
+            step == Step.Finishing && reply == "AT+FSS:25,0" -> { say("The watch installed $installed%")
+                if (installed == 100) endFace(true, "Done. The watch says the face is installed.") else endFace(false, "The watch stopped installing at $installed%, so it kept its old face.") }
             step == Step.Blocks && reply == "AT+FSS:25,0" -> endFace(false, "The watch ended the transfer early.")
         }
     }
