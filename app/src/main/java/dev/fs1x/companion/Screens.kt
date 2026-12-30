@@ -86,7 +86,7 @@ import java.util.*
             if (Chat.messages.isNotEmpty()) TextButton({ Chat.messages.clear() }) { Text("Clear") }
         }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-            if (Chat.messages.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.fillMaxWidth().height(330.dp), Alignment.Center) { Text("What do you need?", fontSize = 30.sp, fontWeight = FontWeight(300)) }
+            if (Chat.messages.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.fillMaxWidth().height(330.dp), Alignment.Center) { Text("What do you need?", fontSize = 30.sp, fontWeight = FontWeight(500)) }
                 listOf("Remind me to drink water in 30 minutes", "Note: my project idea", "Focus for 25 minutes", "Plan my evening").forEach { q -> Quiet(q) { send(q) } } } }
             itemsIndexed(Chat.messages) { i, m ->
                 val k = remember { androidx.compose.animation.core.Animatable(if (i == Chat.messages.lastIndex) 0f else 1f) }; LaunchedEffect(Unit) { k.animateTo(1f, androidx.compose.animation.core.spring(.62f, 260f)) }
@@ -222,5 +222,5 @@ import java.util.*
         Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 2.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
         Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of backups."); Quiet("Delete everything") { wipe = true } }
     }
-    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces and AI keys. It can’t be undone.") })
+    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces, step history and AI keys. It can’t be undone.") })
 }

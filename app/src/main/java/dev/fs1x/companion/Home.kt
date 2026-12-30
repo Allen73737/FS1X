@@ -24,7 +24,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -50,8 +52,10 @@ private var weatherAt = 0L
     val c = LocalContext.current; var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000 - System.currentTimeMillis() % 1000) } }
     val time = SimpleDateFormat(if (DateFormat.is24HourFormat(c)) "H:mm" else "h:mm", Locale.getDefault()).format(now)
+    // Sized from the screen, so the time always fits on one line.
+    val size = with(LocalDensity.current) { (LocalConfiguration.current.screenWidthDp * .3f).coerceAtMost(140f).dp.toSp() }
     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Rolling(time, MaterialTheme.typography.headlineLarge.merge(TextStyle(fontSize = 124.sp, lineHeight = 128.sp, fontWeight = FontWeight(250), letterSpacing = (-4).sp, fontFeatureSettings = "tnum")))
+        Rolling(time, MaterialTheme.typography.headlineLarge.merge(TextStyle(fontSize = size, lineHeight = size * 1.05f, fontWeight = FontWeight(250), letterSpacing = size * -.03f, fontFeatureSettings = "tnum")))
         Text(SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(now), style = MaterialTheme.typography.titleLarge)
     }
 }
@@ -70,8 +74,8 @@ private var weatherAt = 0L
     CompositionLocalProvider(LocalCascade provides cascade) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp).padding(top = 14.dp).navigationBarsPadding().padding(bottom = 150.dp), Arrangement.spacedBy(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) { Text("FS1 X", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Round("set", "Settings", settings) }
-            // The clock drifts slower than the cards and fades as they rise over it.
-            Box(Modifier.fillMaxWidth().height(330.dp).graphicsLayer { translationY = scroll.value * .45f; alpha = 1f - (scroll.value / 700f).coerceIn(0f, 1f); val s = 1f - (scroll.value / 3200f).coerceIn(0f, .18f); scaleX = s; scaleY = s }, Alignment.Center) { Clock() }
+            // The light flows in the space under the time. The clock drifts slower than the cards and fades as they rise over it.
+            Box(Modifier.fillMaxWidth().height(410.dp).padding(top = 18.dp).graphicsLayer { translationY = scroll.value * .45f; alpha = 1f - (scroll.value / 700f).coerceIn(0f, 1f); val s = 1f - (scroll.value / 3200f).coerceIn(0f, .18f); scaleX = s; scaleY = s }, Alignment.TopCenter) { Clock() }
 
             Tile {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -111,9 +115,9 @@ private var weatherAt = 0L
                 Small(if (r == null) WatchLink.todayNote else "Read ${dayClock(WatchLink.todayAt)}")
             }
             Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-                Tile(Modifier.weight(1f)) { Glyph("heart", tint = Coral); Text("Heart", color = Soft); Text(r?.heartRate?.toString() ?: "--", fontSize = 38.sp, fontWeight = FontWeight(300)) }
-                Tile(Modifier.weight(1f)) { Glyph("air", tint = Aqua); Text("Oxygen", color = Soft); Text(r?.oxygen?.let { "$it%" } ?: "--", fontSize = 38.sp, fontWeight = FontWeight(300)) }
-                Tile(Modifier.weight(1f)) { Glyph("moon", tint = Cream); Text("Sleep", color = Soft); Text(r?.sleepMinutes?.let { "${it / 60}h ${it % 60}" } ?: "--", fontSize = 30.sp, lineHeight = 46.sp, fontWeight = FontWeight(300), maxLines = 1, softWrap = false) }
+                Tile(Modifier.weight(1f)) { Glyph("heart", tint = Coral); Text("Heart", color = Soft); Text(r?.heartRate?.toString() ?: "--", fontSize = 30.sp, fontWeight = FontWeight(300)) }
+                Tile(Modifier.weight(1f)) { Glyph("air", tint = Aqua); Text("Oxygen", color = Soft); Text(r?.oxygen?.let { "$it%" } ?: "--", fontSize = 30.sp, fontWeight = FontWeight(300)) }
+                Tile(Modifier.weight(1f)) { Glyph("moon", tint = Cream); Text("Sleep", color = Soft); Text(r?.sleepMinutes?.let { "${it / 60}h ${it % 60}" } ?: "--", fontSize = 24.sp, lineHeight = 38.sp, fontWeight = FontWeight(300), maxLines = 1, softWrap = false) }
             }
             if (r != null) Small("Heart, oxygen and sleep haven’t been compared with the watch’s own screen yet. Don’t rely on them for your health.")
 

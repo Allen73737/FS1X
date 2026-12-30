@@ -70,8 +70,8 @@ private const val SETTINGS = 5
     Box(Modifier.fillMaxSize().background(Night)) {
         LivingLight(
             when (screen) { 0 -> Store.face.shape; 1 -> "Veil"; 2 -> "Bloom"; 3 -> "Galaxy"; 4 -> "Aurora"; else -> "Column" },
-            if (!woke) 0f else when (screen) { 0 -> 1f; 2 -> if (Chat.messages.isEmpty()) .9f else .4f; 4 -> .15f; else -> .42f },
-            when (screen) { 0 -> .3f; 2 -> .42f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (woke) 1f else .3f)
+            if (!woke) 0f else when (screen) { 0 -> 1f; 2 -> if (Chat.messages.isEmpty()) .6f else .35f; 4 -> .15f; else -> .42f },
+            when (screen) { 0 -> .43f; 2 -> .34f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (!woke) .2f else if (screen == 0) .66f else 1f)
         AnimatedContent(screen, Modifier.fillMaxSize().statusBarsPadding().imePadding(), transitionSpec = {
             val d = if (targetState > initialState) 1 else -1
             (fadeIn(tween(280, 80)) + scaleIn(spring(.78f, 300f), .88f) + slideInHorizontally(spring(.82f, 300f)) { it / 4 * d }) togetherWith
@@ -88,12 +88,12 @@ private const val SETTINGS = 5
 }
 
 /** The bar at the bottom. The chosen screen opens up into a pill with its name. */
-@Composable private fun Dock(now: Int, pick: (Int) -> Unit) = Row(Modifier.navigationBarsPadding().padding(bottom = 12.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFF1D2123)).padding(7.dp), Arrangement.spacedBy(2.dp), Alignment.CenterVertically) {
+@Composable private fun Dock(now: Int, pick: (Int) -> Unit) = Row(Modifier.navigationBarsPadding().padding(bottom = 12.dp).clip(RoundedCornerShape(34.dp)).background(Color(0xFF1D2123)).padding(7.dp), Arrangement.Start, Alignment.CenterVertically) {
     TABS.forEachIndexed { i, (name, icon) ->
         val on = i == now; val fill by animateColorAsState(if (on) Cream else Color(0xFF1D2123), label = "fill"); val ink by animateColorAsState(if (on) Deep else Soft, label = "ink")
-        Row(Modifier.press(RoundedCornerShape(27.dp), fill, kind = Role.Tab) { pick(i) }.semantics { selected = on; if (!on) contentDescription = name }.height(54.dp).padding(horizontal = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.press(RoundedCornerShape(27.dp), fill, kind = Role.Tab) { pick(i) }.semantics { selected = on; if (!on) contentDescription = name }.height(54.dp).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
             Glyph(icon, size = 26.dp, tint = ink)
-            AnimatedVisibility(on, enter = expandHorizontally(spring(.7f, 400f)) + fadeIn(tween(200, 90)), exit = shrinkHorizontally(spring(1f, 500f)) + fadeOut(tween(90))) { Text(name, Modifier.padding(start = 9.dp), color = Deep, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge) }
+            AnimatedVisibility(on, enter = expandHorizontally(spring(.7f, 400f)) + fadeIn(tween(200, 90)), exit = shrinkHorizontally(spring(1f, 500f)) + fadeOut(tween(90))) { Text(name, Modifier.padding(start = 8.dp, end = 3.dp), color = Deep, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelLarge) }
         }
     }
 }
