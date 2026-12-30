@@ -140,7 +140,7 @@ fun Context.toWrist(title: String, t: String) = toast(if (Wrist.send(this, title
 @Composable fun live(): () -> Live {
     val c = LocalContext.current
     val next = remember(Store.useCalendar) { Agenda.today(c).firstOrNull()?.let { clock(it.first) + " " + it.second.take(16) } ?: "No events" }
-    return { Live(Calendar.getInstance(), next, Store.battery, Store.weather.first) }
+    return { Live(Calendar.getInstance(), next, Store.battery, Store.weather.first, WatchLink.today?.steps, WatchLink.today?.heartRate) }
 }
 @Composable fun WatchFace(f: Face, modifier: Modifier, moving: Boolean = false) {
     val t by rememberTime(moving); val now = live()

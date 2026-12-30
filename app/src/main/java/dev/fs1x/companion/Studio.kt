@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +56,16 @@ import kotlin.math.roundToInt
                         Quiet("Paste design") { val t = c.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(c)?.toString(); try { set(Face.clean(JSONObject(t!!))); note = "Design pasted" } catch (e: Exception) { note = "That isn’t a face design" } }
                         Quiet("Share picture") { scope.launch { picture(c, f, now()) } }
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
+                    }
+                    Tile {
+                        var made by remember { mutableStateOf<Pair<Face, Pair<Int, Bitmap>>?>(null) }; var why by remember { mutableStateOf("") }
+                        Head("Full watch face"); Small("Builds this design as a real face file, with its own numbers, weekday and date. The picture is read back from the finished file. The watch needs one row for the time, so some layouts change.")
+                        made?.takeIf { it.first == f }?.let { (_, m) ->
+                            Image(m.second.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21))
+                            Small("Built and checked, ${m.first / 1024} KB. Sending it to the watch isn’t turned on yet.")
+                        }
+                        if (why.isNotEmpty()) Small(why, Cream)
+                        Go("Build and preview", !busy) { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time) }; made = f to (r.first.size to r.second) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock." } finally { busy = false } } }
                     }
                     Tile {
                         Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")

@@ -132,14 +132,14 @@ Unpacked file:
 
 | Position | Content | Confidence |
 |---|---|---|
-| 0x000 | 512 bytes of settings | Not decoded |
-| 0x200 | Looks like a Realtek image header, first byte 9 | Guess |
-| 0x400 | Layer list, starts with `6B 35 09 5A` | Partly decoded |
-| 0x70C | Six byte pairs, probably what each layer shows | Guess |
+| 0x000 | 512 bytes of settings | Fixed. The app always writes the same bytes |
+| 0x200 | Looks like a Realtek image header, first byte 9 | Fixed. Its meaning is a guess |
+| 0x400 | Creation time in seconds (4 bytes), then the layer list | Matched with the app |
+| 0x70C | One byte pair per layer: what it shows, then how it is drawn | Matched with the app |
 | 0x800 | Name `393-2`, and the base for picture positions | Matched |
 | 0x840 | 40 picture positions, counted from 0x800 | Matched |
 | 0x8E0 | Pictures, back to back | Matched |
-| last 16 bytes | Name again and `6B 35 09 5A` | Seen |
+| last 16 bytes | Name and creation time again | Matched with the app |
 
 Pictures have no header of their own. Colour is 16-bit RGB565, big-endian. (Matched: they draw correctly.)
 
@@ -161,7 +161,11 @@ Layers are 48 bytes each from 0x430. Bytes 12-15 are x and y, 20-23 width and he
 | 3 | 120, 129 | 16 | Weekday |
 | 4 | 253, 129 | 30 | Day of month |
 
-Still unknown: the settings at 0x000, most of the 0x200 header, and whether the watch checks a face before using it.
+What a layer can show, from the app: 0 year, 1 month, 2 day, 3 hour, 4 minute, 5 second, 6 AM/PM, 7 weekday, 10 blood oxygen, 11 heart rate, 14 and 15 sleep hours and minutes, 17 battery percent, 28 Bluetooth, 127 steps, 255 nothing.
+Only 2, 3, 4, 7 and 255 have been seen working on this watch.
+
+There is no checksum inside the face file. `FaceFile.kt` rebuilds the recorded face with all 762168 bytes the same.
+Still unknown: whether the watch checks a face before using it.
 FS1 X has never sent a face file. Sending one needs the owner's yes first.
 
 ## Commands found in the Fastrack app

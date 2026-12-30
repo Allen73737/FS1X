@@ -121,7 +121,7 @@ Current face: ${now.json()}"""
 }
 
 /** Real values for widgets. Unknown readings show as "--", never as invented numbers. */
-class Live(val time: Calendar = Calendar.getInstance(), val next: String = "No events", val battery: Int? = null, val weather: String = "")
+class Live(val time: Calendar = Calendar.getInstance(), val next: String = "No events", val battery: Int? = null, val weather: String = "", val steps: Int? = null, val heart: Int? = null)
 
 object FaceArt {
     const val W = 410f; const val H = 502f
@@ -280,7 +280,7 @@ object FaceArt {
         fun d(f: String) = SimpleDateFormat(f, Locale.ENGLISH).apply { timeZone = live.time.timeZone }.format(live.time.time)
         return when (w.k) {
             "date" -> d("EEE d MMM"); "weekday" -> d("EEEE"); "day" -> d("d"); "month" -> d("MMMM"); "next" -> live.next
-            "steps" -> "-- steps"; "goal" -> "--%"; "heart" -> "-- bpm"; "battery" -> (live.battery?.toString() ?: "--") + "%"; "weather" -> live.weather.ifEmpty { "--°" }
+            "steps" -> (live.steps?.let { "%,d".format(it) } ?: "--") + " steps"; "goal" -> "--%"; "heart" -> (live.heart?.toString() ?: "--") + " bpm"; "battery" -> (live.battery?.toString() ?: "--") + "%"; "weather" -> live.weather.ifEmpty { "--°" }
             "secs" -> d("ss"); "ampm" -> d("a"); "text" -> w.text.ifEmpty { "Hello" }; else -> ""
         }
     }
@@ -298,6 +298,52 @@ object FaceArt {
     fun background(q: Face): Bitmap = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888).also {
         val c = Canvas(it); c.drawColor(Face.argb(q.bg)); light(c, q, 4.2f, 120)
         q.w.filter { w -> w.k == "text" || w.k == "line" }.forEach { w -> widget(c, q, w, Live()) }
+    }
+
+    /**
+     * The design as a real watch face: live hours, minutes, weekday and day, drawn from this design's own type and colour.
+     * The watch shows time as one row, so other clock layouts become one row here.
+     */
+    fun forWatch(q: Face, time: Calendar): FaceFile.Design {
+        val bg = Face.argb(q.bg); val flat = q.copy(tglow = 0f, op = 1f, track = 0f)
+        fun width(p: Paint, all: List<String>) = all.maxOf { val b = Rect(); p.getTextBounds(it, 0, it.length, b); max(p.measureText(it).roundToInt(), b.width()) } + 4
+        fun height(p: Paint, s: String) = Rect().also { p.getTextBounds(s, 0, s.length, it) }.height() + 8
+        fun cells(p: Paint, all: List<String>, like: String): List<FaceFile.Pic> {
+            val w = width(p, all); val h = height(p, like); val b = Rect(); p.getTextBounds(like, 0, like.length, b)
+            return all.map { s ->
+                val m = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(m); c.drawColor(bg); c.drawText(s, w / 2f, 4f - b.top, p); pic(m)
+            }
+        }
+        val signs = (0..9).map { "$it" } + listOf(":", "-", ".", "/"); val digits = (0..9).map { "$it" }
+        var size = min(q.cs, 130f); var big = ink(flat, size, q.weight, Face.argb(q.ink))
+        while (width(big, signs) * 5 > 350 && size > 30f) { size -= 4f; big = ink(flat, size, q.weight, Face.argb(q.ink)) }
+        val small = ink(flat.copy(stretch = 1f, slant = 0f), 26f, 400, Face.argb(q.ink))
+        val days = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
+        // The shading runs across one digit, because each digit is its own small picture.
+        style(big, flat, width(big, signs) / 2f, height(big, "0") / 2f)
+        val signPics = cells(big, signs, "0"); val dayPics = cells(small, days, "S"); val smallPics = cells(small, digits, "0")
+        val w = signPics[0].w; val h = signPics[0].h; val dw = dayPics[0].w; val dh = max(dayPics[0].h, smallPics[0].h); val sw = smallPics[0].w
+        val x = (q.cx * 4.1f - w * 2.5f).roundToInt().coerceIn(24, FaceFile.W - 24 - w * 5); val y = (q.cy * 5.02f - h / 2f).roundToInt().coerceIn(24, FaceFile.H - 24 - h)
+        val row = dw + 14 + sw * 2; val rx = (x + w * 5 / 2 - row / 2).coerceIn(6, FaceFile.W - 6 - row); val ry = if (y + h + 16 + dh <= FaceFile.H - 24) y + h + 16 else y - 16 - dh
+        val spots = listOf(FaceFile.Spot(x, y), FaceFile.Spot(x + w * 2, y), FaceFile.Spot(x + w * 3, y), FaceFile.Spot(rx, ry), FaceFile.Spot(rx + dw + 14, ry))
+        val back = background(q)
+        // Digits are solid boxes on the watch, so the light fades out behind them.
+        val fade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL) }; val solid = Paint().apply { color = bg }
+        val boxes = listOf(RectF(x.toFloat(), y.toFloat(), x + w * 5f, (y + h).toFloat()), RectF(rx.toFloat(), ry.toFloat(), (rx + row).toFloat(), (ry + dh).toFloat()))
+        Canvas(back).run { boxes.forEach { r -> drawRoundRect(RectF(r).apply { inset(-10f, -10f) }, 18f, 18f, fade); drawRect(r, solid) } }
+        val at = (time.timeInMillis / 1000).toInt(); val blank = FaceFile.Pic(FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, IntArray(FaceFile.PREVIEW_W * FaceFile.PREVIEW_H))
+        val draft = FaceFile.Design(blank, pic(back), signPics, dayPics + dayPics, smallPics, spots, at)
+        val shown = Bitmap.createScaledBitmap(picture(FaceFile.compose(draft, time)), FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, true)
+        return FaceFile.Design(pic(shown), draft.background, signPics, dayPics + dayPics, smallPics, spots, at)
+    }
+    private fun FaceFile.compose(d: FaceFile.Design, t: Calendar) = compose(d, t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE), t.get(Calendar.DAY_OF_WEEK) - 1, t.get(Calendar.DAY_OF_MONTH))
+    private fun pic(b: Bitmap) = FaceFile.Pic(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) })
+    private fun picture(p: FaceFile.Pic): Bitmap = Bitmap.createBitmap(p.rgb, p.w, p.h, Bitmap.Config.ARGB_8888)
+
+    /** Makes the packed file, reads it back, and draws what came out of it. What you see is what the file holds. */
+    fun watchFile(q: Face, time: Calendar): Pair<ByteArray, Bitmap> {
+        val file = FaceFile.pack(FaceFile.build(forWatch(q, time)))
+        return file to picture(FaceFile.compose(FaceFile.read(FaceFile.unpack(file)), time))
     }
 
     /** Share of the screen that is lit, for the always-on limit. */
