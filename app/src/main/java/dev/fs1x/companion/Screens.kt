@@ -61,8 +61,6 @@ import java.util.*
                 Text(Store.battery?.let { "$it%" } ?: "--", fontSize = 84.sp, fontWeight = FontWeight(250), lineHeight = 88.sp)
                 Text(if (Store.batteryAt > 0) "Read ${dayClock(Store.batteryAt)}" else "Not read yet", color = Soft)
                 Spacer(Modifier.weight(1f))
-                Text(WatchLink.status)
-                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     when (WatchLink.state) {
                         Link.Off -> Go("Connect") { if (Build.VERSION.SDK_INT >= 31) allow.launch(Manifest.permission.BLUETOOTH_CONNECT) else WatchLink.connect(c) }
@@ -72,6 +70,7 @@ import java.util.*
                 }
             }
         }
+        Text(WatchLink.status, style = MaterialTheme.typography.titleMedium)
         if (WatchLink.state == Link.Off) Small("To connect, force stop Fastrack Smart World first. Open it again afterwards if you want notifications on the watch.")
         if (Store.focusEnds > 0) { var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
             val left = ((Store.focusEnds - now) / 1000).coerceAtLeast(0); Tile { Head("Focus: %d:%02d left".format(left / 60, left % 60)); Quiet("Stop") { Focus.stop(c) } } }

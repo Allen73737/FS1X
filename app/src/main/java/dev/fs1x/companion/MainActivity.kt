@@ -118,7 +118,7 @@ fun Context.toWrist(title: String, t: String) = toast(if (Wrist.send(this, title
 @OptIn(ExperimentalLayoutApi::class)
 @Composable fun Wrap(body: @Composable () -> Unit) = FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { body() }
 @Composable fun Choice(t: String, on: Boolean, pick: () -> Unit) = FilterChip(on, pick, { Text(t) }, Modifier.heightIn(min = 44.dp), shape = RoundedCornerShape(22.dp),
-    colors = FilterChipDefaults.filterChipColors(containerColor = Panel, labelColor = Color.White, selectedContainerColor = Cream, selectedLabelColor = Deep), border = null)
+    colors = FilterChipDefaults.filterChipColors(containerColor = Color(0xFF1B565A), labelColor = Color.White, selectedContainerColor = Cream, selectedLabelColor = Deep), border = null)
 
 /** Uses the phone's own speech screen, so FS1 X never needs microphone access. */
 @Composable fun rememberSpeech(got: (String) -> Unit): () -> Unit {
