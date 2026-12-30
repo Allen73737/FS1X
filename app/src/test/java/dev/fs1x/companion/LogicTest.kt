@@ -120,6 +120,29 @@ class LogicTest {
         assertThrows(IllegalArgumentException::class.java) { FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots.toMutableList().also { it[2] = FaceFile.Spot(331, 45) }, 0) }
     }
 
+    /** The bytes Fastrack sent for a made-up message on 31 December 2026. */
+    @Test fun noticeMatchesFastrack() {
+        val (head, body) = WatchProtocol.notice("FS1X TEST", "ABCDEFGH 12345", 0x6B355BCB)
+        assertEquals("ffff42470100040100f00000000000000000fc82", head.joinToString("") { "%02x".format(it) })
+        val want = ByteArray(242); byteArrayOf(0, 0xF0.toByte(), 0xCB.toByte(), 0x5B, 0x35, 0x6B).copyInto(want); want[20] = 0x1A
+        "FS1X TEST: \nABCDEFGH 12345".toByteArray().copyInto(want, 42)
+        assertArrayEquals(want, body)
+    }
+
+    @Test fun longNoticesAreCutBetweenLetters() {
+        for (letter in listOf("a", "é", "മ")) {
+            val body = WatchProtocol.notice("T", letter.repeat(300), 1)[1]; val n = body[20].toInt() and 0xFF
+            assertEquals(242, body.size); assertTrue(n in 190..199); assertEquals(0, body[241].toInt())
+            val text = String(body, 42, n); assertTrue(text.endsWith("...")); assertFalse(text.contains('\uFFFD'))
+        }
+        val body = WatchProtocol.notice("", "ok 😀\u0007", 1)[1]
+        assertEquals("ok", String(body, 42, body[20].toInt()))
+    }
+
+    @Test fun noticeAnswerIsRecognised() {
+        assertTrue(WatchProtocol.noticeTaken(header(0x8401, 0xF0))); assertFalse(WatchProtocol.noticeTaken(header(0x83F3, 0xF0))); assertFalse(WatchProtocol.noticeTaken(ByteArray(3)))
+    }
+
     /** The watch silently drops a face when this check is wrong. The second value comes from a second recorded face. */
     @Test fun faceCheckFollowsTheTime() {
         val d = sampleFace()

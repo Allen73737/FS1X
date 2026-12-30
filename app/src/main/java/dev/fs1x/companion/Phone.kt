@@ -17,14 +17,15 @@ class App : Application() {
     override fun onCreate() { super.onCreate(); Store.init(this); FaceArt.init(this); Wrist.channel(this) }
 }
 
-/** Shows a normal phone notification. The Fastrack app can pass it on to the watch if its settings allow. */
+/** Shows a normal phone notification, and sends it to the watch too when that is turned on. */
 object Wrist {
     private const val CHANNEL = "wrist"
     fun channel(c: Context) = c.getSystemService(NotificationManager::class.java)
         .createNotificationChannel(NotificationChannel(CHANNEL, "Sent to your wrist", NotificationManager.IMPORTANCE_HIGH))
     fun allowed(c: Context) = NotificationManagerCompat.from(c).areNotificationsEnabled()
     fun send(c: Context, title: String, text: String, id: Int = (System.currentTimeMillis() % 1_000_000).toInt() + 1000): Boolean {
-        if (!allowed(c)) return false
+        if (Store.direct) WatchLink.notify(c, title, text)
+        if (!allowed(c)) return Store.direct
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_note)
             .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
@@ -48,6 +49,7 @@ object Alarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getIntExtra("id", 0)
+        if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
         Store.removeReminder(id); Wrist.send(c, "Reminder", r.text, id)
@@ -102,13 +104,14 @@ object MessageRules {
     fun long(text: String) = text.length > 90
 }
 
-/** Reads notifications only from apps the owner picked, and only while summaries are on. */
+/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. */
 class MessageListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val waiting = HashMap<String, Job>()
+    private val shown = HashMap<String, Int>()
 
     override fun onNotificationPosted(n: StatusBarNotification) {
-        if (!Store.summariesOn || n.packageName == packageName || n.packageName !in Store.apps || n.isOngoing) return
+        if ((!Store.summariesOn && !Store.direct) || n.packageName == packageName || n.packageName !in Store.apps || n.isOngoing) return
         if (n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val x = n.notification.extras
         val who = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(60)
@@ -119,16 +122,22 @@ class MessageListener : NotificationListenerService() {
             waiting[n.key]?.cancel()
             waiting[n.key] = launch {
                 delay(3000) // several quick updates become one summary
-                val short = if (!MessageRules.long(text)) text else if (!Ai.ready()) return@launch else try {
+                val short = if (!MessageRules.long(text)) text else if (!Store.summariesOn || !Ai.ready()) null else try {
                     Ai.ask(this@MessageListener, "Shorten a phone message for a smartwatch. Reply with at most 18 plain words. Keep names, times, places and any request. Do not add anything. ${Ai.DATA_RULE}", listOf(Msg(true, "Message:\n$text"))).take(240)
-                } catch (e: AiError) { return@launch }
+                } catch (e: AiError) { null }
+                if (Store.direct) {
+                    val say = short ?: text
+                    if (shown[n.key] != say.hashCode()) { shown[n.key] = say.hashCode(); WatchLink.notify(this@MessageListener, who.ifEmpty { label }, say) }
+                }
+                if (short == null || !Store.summariesOn) return@launch
                 val old = Store.summaries.firstOrNull()
                 if (old?.who == who && old.text == short) return@launch
                 Store.addSummary(Summary(label, who, short, System.currentTimeMillis()))
-                if (Store.toWrist && MessageRules.long(text)) Wrist.send(this@MessageListener, who.ifEmpty { label }, short, n.key.hashCode())
+                if (Store.toWrist && !Store.direct && MessageRules.long(text)) Wrist.send(this@MessageListener, who.ifEmpty { label }, short, n.key.hashCode())
             }
         }
     }
+    override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key) }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
 

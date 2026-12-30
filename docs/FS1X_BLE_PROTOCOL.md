@@ -256,7 +256,7 @@ Do not write to `FFD1`, `6387` or `6487`. Do not send firmware or faces made for
 
 ## Notification to the watch
 
-Recorded on 31 December 2026 with four made-up notifications sent through Fastrack. FS1 X has never sent this.
+Recorded on 31 December 2026 with four made-up notifications sent through Fastrack. The owner approved it for FS1 X that day. FS1 X has not sent it to the real watch yet.
 
 Header on `ffb1`: `FF FF 42 47 01 00 04 01 00 F0`, eight zero bytes, then the check `FC 82`. The watch answers with type `84`. (Seen)
 The body is 240 bytes, split into pieces like a face block:
@@ -265,8 +265,21 @@ The body is 240 bytes, split into pieces like a face block:
 |---|---|---|
 | 0-3 | Time in seconds, little-endian | Matched in all four |
 | 4-17 | Zero in all four | Meaning unknown. One of them may choose the app icon (guess) |
-| 18-19 | Text length in bytes, little-endian, at most 200. Only values up to 200 were seen, so byte 19 was always zero | Matched in all four |
+| 18-19 | Text length in bytes, little-endian, 200 when Fastrack cut the text. Only values up to 200 were seen, so byte 19 was always zero | Matched in all four |
 | 20-39 | Zero in all four | Meaning unknown |
 | 40-239 | Text as UTF-8: title, `: `, a new line, then the message. Fastrack cuts long text and adds `...` | Matched in all four |
 
-Fastrack left out an emoji but kept Hindi letters. (Seen once)
+Fastrack left out an emoji and Hindi vowel signs, but kept Hindi letters. (Seen once)
+
+## Staying connected
+
+FS1 X sends none of the commands in this section. The owner has not approved them.
+
+- On 31 December 2026 Fastrack sent nothing for over three minutes and the link stayed open, so the watch does not need a regular message. (Seen once)
+- When it connects, Fastrack sends `AT+SPS:AND` (the phone is Android), `AT+GST?`, `AT+BDQ:<key>`, `AT+MTU?` and `AT+MTU:244`. (Seen once)
+- The Fastrack app code calls the `BDQ` value the bind key. Here it is eight digits with a comma in the middle. The watch answered with a single digit. (Matched)
+- The app sends the saved key again if the watch's answer to one of its questions is not `0`. (Matched)
+- The watch probably closes the link after 60 seconds when no key was given. (Guess)
+- A different key may pair the watch to a new owner or stop Fastrack working. Only the key already in use should ever be tried. (Guess)
+
+The key is private. Never write it into code, logs or these notes.

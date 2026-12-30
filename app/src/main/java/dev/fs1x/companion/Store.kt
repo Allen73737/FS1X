@@ -28,6 +28,8 @@ object Store {
     private var keys by mutableStateOf(setOf<Provider>())
     var summariesOn by mutableStateOf(false); private set
     var toWrist by mutableStateOf(true); private set
+    /** Messages go from FS1 X to the watch over Bluetooth, without Fastrack. */
+    var direct by mutableStateOf(false); private set
     var useNotes by mutableStateOf(false); private set
     var useCalendar by mutableStateOf(false); private set
     var spoken by mutableStateOf(false); private set
@@ -51,7 +53,7 @@ object Store {
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
-        summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true)
+        summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false)
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!
         focusEnds = p.getLong("focusEnds", 0); focusSilenced = p.getBoolean("focusSilenced", false)
@@ -90,6 +92,7 @@ object Store {
     private fun flag(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
     fun summaries(v: Boolean) { summariesOn = v; flag("summariesOn", v) }
     fun wrist(v: Boolean) { toWrist = v; flag("toWrist", v) }
+    fun direct(v: Boolean) { direct = v; flag("direct", v) }
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v) }
     fun speakReplies(v: Boolean) { spoken = v; flag("spoken", v) }

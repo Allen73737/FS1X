@@ -36,6 +36,31 @@ object WatchProtocol {
     const val TODAY_REPLY = 0x8102
     fun today(): ByteArray = TODAY.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
 
+    private const val NOTICE = "FFFF424701000401" + "00F00000000000000000FC82"
+    private const val NOTICE_TEXT = 199
+
+    /**
+     * The two packets that show a message on the watch. The owner approved this command on 31 December 2026.
+     * The layout is the one Fastrack uses: time, text length, then the text, always 240 bytes.
+     */
+    fun notice(title: String, text: String, seconds: Int): List<ByteArray> {
+        // Emoji are left out, as Fastrack does.
+        fun plain(s: String) = buildString { s.codePoints().forEach { if (it < 0x10000 && it != 0xFE0F && it != 0x200D && (it >= 32 || it == 10) && it !in 0xD800..0xDFFF) appendCodePoint(it) } }.trim()
+        val head = plain(title).replace('\n', ' '); val said = (if (head.isEmpty()) "" else "$head: \n") + plain(text)
+        var show = said.toByteArray()
+        if (show.size > NOTICE_TEXT) {
+            var end = NOTICE_TEXT - 3
+            while (end > 0 && show[end].toInt() and 0xC0 == 0x80) end-- // never cut a letter in half
+            show = show.copyOf(end) + "...".toByteArray()
+        }
+        val body = ByteArray(242); body[1] = 0xF0.toByte()
+        for (i in 0..3) body[2 + i] = (seconds ushr (8 * i)).toByte()
+        body[20] = show.size.toByte(); show.copyInto(body, 42)
+        return listOf(NOTICE.chunked(2).map { it.toInt(16).toByte() }.toByteArray(), body)
+    }
+    /** True if this is the watch's answer to a message. */
+    fun noticeTaken(v: ByteArray) = v.size == 20 && v.take(10) == listOf(0xFF, 0xFF, 0x42, 0x47, 1, 0, 0x84, 1, 0, 0xF0).map { it.toByte() }
+
     /** Bytes for an allowed command. Anything else throws, so it can never reach the radio. */
     fun encode(command: String): ByteArray {
         require(command in ALLOWED) { "Command is not on the allowlist" }
@@ -76,14 +101,27 @@ object WatchLink {
     var faceSent by mutableStateOf<Float?>(null); private set
     var faceNote by mutableStateOf(""); private set
 
+    /** What happened to the last message for the watch. Never holds the message itself. */
+    var noticeNote by mutableStateOf(""); private set
+
+    private class Notice(val title: String, val text: String, val at: Long)
+    private val notices = kotlin.collections.ArrayDeque<Notice>()
+    private var parts = emptyList<ByteArray>(); private var part = 0; private var partTries = 0; private var misses = 0; private var quietUntil = 0L
+    /** True when FS1 X connected by itself to deliver a message, so it also lets go by itself. */
+    private var byItself = false
+    private lateinit var app: Context
+
     private val ui = Handler(Looper.getMainLooper())
+    private val pump = Runnable { nextNotice() }
+    private val noticeStuck = Runnable { if (step == Step.Note) endNotice("The watch didn’t confirm the last message.") }
+    private val letGo = Runnable { if (byItself && step == Step.None && notices.isEmpty()) { say("Message delivered, letting go"); fail("Not connected") } }
     private var gatt: BluetoothGatt? = null
     private var answered = false
     private var lastSent = ""
     private var joiner = ReplyJoiner(WatchProtocol.TODAY_REPLY)
     private var dataReady = false
     private var packetSize = 23
-    private enum class Step { None, Asked, Blocks, Finishing }
+    private enum class Step { None, Asked, Blocks, Finishing, Note }
     private var step = Step.None
     private var blocks = emptyList<List<ByteArray>>()
     private var block = 0; private var piece = 0; private var tries = 0; private var heardStart = false; private var taken = false; private var installed = 0; private var test = false
@@ -93,7 +131,8 @@ object WatchLink {
     private val noReadings = Runnable { say("No readings after 8 seconds"); todayNote = "The watch didn’t send its readings." }
     private val refresh = object : Runnable { override fun run() { askBattery(); ui.postDelayed(this, REFRESH_MS) } }
 
-    fun connect(context: Context) {
+    fun connect(context: Context) { byItself = false; ui.removeCallbacks(letGo); open(context) }
+    private fun open(context: Context) {
         if (gatt != null) return
         try {
             val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -107,11 +146,49 @@ object WatchLink {
         } catch (e: SecurityException) { fail("Allow Nearby devices for FS1 X in phone settings") }
     }
 
-    fun disconnect() { if (gatt != null) { say("Disconnected by you"); fail("Not connected") } }
+    fun disconnect() { notices.clear(); if (gatt != null) { say("Disconnected by you"); fail("Not connected") } }
+
+    /** Shows a message on the watch, connecting first if needed. Call it on the main thread. */
+    fun notify(context: Context, title: String, text: String) {
+        app = context.applicationContext
+        notices.addLast(Notice(title, text, System.currentTimeMillis())); while (notices.size > 10) notices.removeFirst()
+        misses = 0; noticeNote = "Sending a message to the watch…"; ui.removeCallbacks(letGo); again(0)
+    }
+    private fun again(wait: Long) { ui.removeCallbacks(pump); ui.postDelayed(pump, wait) }
+    private fun nextNotice() {
+        val now = System.currentTimeMillis(); notices.removeAll { now - it.at > 10 * 60_000 }
+        val n = notices.firstOrNull() ?: return
+        if (step != Step.None || state == Link.Connecting) return // carries on when that is done
+        if (state == Link.Off) {
+            byItself = true; open(app)
+            if (gatt == null) { notices.clear(); noticeNote = "Not sent: $status" }
+            return
+        }
+        if (!dataReady) { notices.clear(); noticeNote = "Not sent: the watch isn’t answering."; return }
+        if (packetSize < 245) { notices.clear(); noticeNote = "Not sent: the Bluetooth connection is too limited."; return }
+        if (now < quietUntil) { again(quietUntil - now); return }
+        parts = WatchProtocol.notice(n.title, n.text, (n.at / 1000).toInt()); part = 0; partTries = 0; step = Step.Note
+        ui.postDelayed(noticeStuck, 8000); say("Sending a message"); noticePart()
+    }
+    private fun noticePart() {
+        val g = gatt ?: return
+        if (step != Step.Note || part >= parts.size) return
+        val c = g.getService(MAIN)?.getCharacteristic(DATA_TO_WATCH) ?: return
+        c.value = parts[part]; c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+        if (g.writeCharacteristic(c)) partTries = 0
+        else if (++partTries > 40) endNotice("Android couldn’t send the last message.")
+        else ui.postDelayed(::noticePart, 50)
+    }
+    private fun endNotice(why: String) {
+        ui.removeCallbacks(noticeStuck); if (step != Step.Note) return
+        step = Step.None; notices.removeFirstOrNull(); noticeNote = why; say(why)
+        if (notices.isNotEmpty()) again(300) else if (byItself) { ui.removeCallbacks(letGo); ui.postDelayed(letGo, 10_000) }
+    }
 
     fun askBattery() {
         val g = gatt ?: return
         if (state != Link.Ready || step != Step.None) return
+        quietUntil = System.currentTimeMillis() + 9000 // one question at a time: messages wait for the answers
         answered = false; ui.removeCallbacks(noAnswer)
         if (send(g, WatchProtocol.BATTERY)) ui.postDelayed(noAnswer, 8000) else say("Android could not send the question")
     }
@@ -133,6 +210,7 @@ object WatchLink {
 
     /** Starts sending a face. Every problem is reported in [faceNote] and nothing is sent. */
     fun sendFace(file: ByteArray, isTest: Boolean) {
+        if (step == Step.Note) { faceNote = "Busy with a message. Try again in a moment."; return }
         if (step != Step.None) return
         val g = gatt; val pc = Store.battery
         faceNote = when {
@@ -145,7 +223,7 @@ object WatchLink {
         }
         if (faceNote.isNotEmpty() || g == null) return
         blocks = try { FaceFile.checked(file) } catch (e: RuntimeException) { faceNote = "This isn’t a face for your watch, so it wasn’t sent."; return }
-        block = 0; piece = 0; tries = 0; heardStart = false; taken = false; installed = 0; test = isTest; step = Step.Asked; faceSent = 0f; faceNote = "Asking the watch…"
+        block = 0; piece = 0; tries = 0; heardStart = false; taken = false; installed = 0; test = isTest; step = Step.Asked; byItself = false; faceSent = 0f; faceNote = "Asking the watch…"
         listOf(noAnswer, noReadings).forEach(ui::removeCallbacks)
         g.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
         if (send(g, WatchProtocol.FACE)) ui.postDelayed(faceStuck, 10_000) else endFace(false, "Android could not start the transfer. Nothing was sent.")
@@ -195,11 +273,12 @@ object WatchLink {
     }
     private fun endFace(ok: Boolean, why: String) {
         ui.removeCallbacks(faceStuck)
-        if (step == Step.None) return
+        if (step == Step.None || step == Step.Note) return
         step = Step.None; faceSent = null; faceNote = why; blocks = emptyList(); say(if (ok) "Face finished" else "Face stopped at block $block")
         if (ok && test) Store.proveFace()
         try { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) } catch (_: SecurityException) { }
         if (gatt != null) ui.postDelayed({ askBattery() }, 3000)
+        if (notices.isNotEmpty()) again(4000)
     }
 
     /** Turns on replies from one channel. False if the watch doesn't have it or Android refuses. */
@@ -239,7 +318,7 @@ object WatchLink {
             if (d.characteristic.uuid == DATA_FROM_WATCH) { dataReady = st == BluetoothGatt.GATT_SUCCESS; ready() }
             else if (!listen(g, DATA_FROM_WATCH)) ready()
         }
-        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = on(g) { if (c.uuid == DATA_TO_WATCH && step == Step.Blocks) pieceGone(st) else if (c.uuid == TO_WATCH && lastSent == WatchProtocol.BATTERY) askToday() }
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, st: Int) = on(g) { if (c.uuid == DATA_TO_WATCH && step == Step.Note) { if (st == BluetoothGatt.GATT_SUCCESS) { part++; noticePart() } else endNotice("The last message couldn’t be sent.") } else if (c.uuid == DATA_TO_WATCH && step == Step.Blocks) pieceGone(st) else if (c.uuid == TO_WATCH && lastSent == WatchProtocol.BATTERY) askToday() }
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
             val v = c.value?.clone() ?: return
             if (c.uuid == DATA_FROM_WATCH) on(g) { heardData(v) }
@@ -249,11 +328,13 @@ object WatchLink {
 
     private fun ready() {
         if (state == Link.Ready) return
-        ui.removeCallbacks(timeout); state = Link.Ready; status = "Connected"; say("Ready"); ui.post(refresh)
+        ui.removeCallbacks(timeout); state = Link.Ready; status = "Connected"; say("Ready"); ui.post(refresh); again(100)
     }
     private fun heardData(v: ByteArray) {
+        if (step == Step.Note && part >= parts.size && WatchProtocol.noticeTaken(v)) { misses = 0; endNotice("The watch took the last message."); return }
         WatchProtocol.faceBlock(v)?.let { blockTaken(it); return }
         val body = joiner.add(v) ?: return
+        quietUntil = 0; if (notices.isNotEmpty()) again(200)
         ui.removeCallbacks(noReadings); say("Watch: readings, ${body.size} bytes, battery byte ${body.getOrNull(92)}, filled at " + body.indices.filter { body[it] != 0.toByte() }.joinToString(","))
         val r = Readings.decode(body)
         if (r == null) todayNote = "The watch’s answer wasn’t in the expected form." else { today = r; todayAt = System.currentTimeMillis() }
@@ -269,10 +350,13 @@ object WatchLink {
     private fun on(g: BluetoothGatt, r: () -> Unit) { ui.post { if (g === gatt) try { r() } catch (e: SecurityException) { fail("Allow Nearby devices for FS1 X in phone settings") } } }
     private fun fail(why: String) {
         endFace(false, "The connection was lost before the face was finished. Check that the watch still works, then try again.")
-        dataReady = false
-        listOf(timeout, noAnswer, noReadings, refresh).forEach(ui::removeCallbacks)
+        // A message that was fully sent is not sent again, so it can't show up twice.
+        if (step == Step.Note) { step = Step.None; if (part >= parts.size) notices.removeFirstOrNull() }
+        dataReady = false; packetSize = 23; quietUntil = 0
+        listOf(timeout, noAnswer, noReadings, refresh, noticeStuck, letGo).forEach(ui::removeCallbacks)
         val g = gatt; gatt = null; state = Link.Off; status = why
         try { g?.disconnect(); g?.close() } catch (_: SecurityException) { }
+        if (notices.isNotEmpty()) { if (++misses <= 2) again(5000L * misses) else { notices.clear(); noticeNote = "Couldn’t reach the watch, so the last message wasn’t sent."; say(noticeNote) } }
     }
     private fun say(t: String) { log.add(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + "  " + t); if (log.size > 200) log.removeAt(0) }
 }
