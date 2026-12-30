@@ -294,6 +294,12 @@ object FaceArt {
     fun bitmap(q: Face, live: Live, scale: Float = 1f, detail: Int = 72): Bitmap =
         Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888).also { val c = Canvas(it); c.scale(scale, scale); draw(c, q, 3f, live, detail) }
 
+    /** Only the parts that never change. Fastrack draws the live time and date on top. */
+    fun background(q: Face): Bitmap = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888).also {
+        val c = Canvas(it); c.drawColor(Face.argb(q.bg)); light(c, q, 4.2f, 120)
+        q.w.filter { w -> w.k == "text" || w.k == "line" }.forEach { w -> widget(c, q, w, Live()) }
+    }
+
     /** Share of the screen that is lit, for the always-on limit. */
     fun lit(q: Face, live: Live): Float {
         val b = bitmap(q, live, .5f, 40); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)

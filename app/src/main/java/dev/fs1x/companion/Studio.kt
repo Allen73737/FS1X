@@ -56,7 +56,10 @@ import kotlin.math.roundToInt
                         Quiet("Share picture") { scope.launch { picture(c, f, now()) } }
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }
-                    Small("Faces can’t be sent to the watch yet. Its face format hasn’t been decoded.")
+                    Tile {
+                        Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")
+                        Go("Save and open Fastrack", !busy) { scope.launch { note = toGallery(c, f); c.packageManager.getLaunchIntentForPackage("com.titan.fastrack.reflex")?.let(c::open) } }
+                    }
                 }
                 "Light" -> { Options("Shape", Face.SHAPES, f.shape) { set(f.copy(shape = it)) }
                     Range("Lines", f.lines.toFloat(), 0f, 44f, 0) { set(f.copy(lines = it.roundToInt())) }; Range("Thickness", f.thick, .5f, 6f) { set(f.copy(thick = it)) }; Range("Movement", f.amp, .1f, 2.5f) { set(f.copy(amp = it)) }; Range("Speed", f.speed, 0f, 3f) { set(f.copy(speed = it)) }
@@ -109,6 +112,17 @@ private val RoundedCornerShape21 = androidx.compose.foundation.shape.RoundedCorn
 @Composable private fun Hex(n: String, v: String, set: (String) -> Unit) {
     var t by remember(v) { mutableStateOf(v) }
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(Face.argb(v))).border(2.dp, Color.White, CircleShape)); Input(t, n, Modifier.weight(1f)) { t = it.take(7); if (Face.isHex(t)) set(t.lowercase()) } }
+}
+private suspend fun toGallery(c: Context, f: Face): String = withContext(Dispatchers.IO) {
+    if (android.os.Build.VERSION.SDK_INT < 29) return@withContext "This needs Android 10 or newer. Use Share picture instead."
+    try {
+        val images = android.provider.MediaStore.Images.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val u = c.contentResolver.insert(images, ContentValues().apply {
+            put("_display_name", "FS1X ${f.name.filter { it.isLetterOrDigit() || it == ' ' }}.png"); put("mime_type", "image/png"); put("relative_path", "Pictures/FS1X")
+        })!!
+        c.contentResolver.openOutputStream(u)!!.use { FaceArt.background(f).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        "Saved to your gallery in Pictures, FS1X"
+    } catch (e: Exception) { "Couldn’t save the picture. Check your free storage." }
 }
 private suspend fun picture(c: Context, f: Face, live: Live) {
     val file = File(c.cacheDir, "shared/face.png")
