@@ -130,7 +130,10 @@ The packed data is QuickLZ level 3 (first byte `4F`). All 373 parts unpack to ex
 Packing them again with the Java version's rules (lookup `(f >> 12) ^ f`, 16 places, 4096 slots) gives the same bytes for all 373 parts. (Matched)
 
 Lotus, sent by FS1 X at 23:23 on 30 December 2026, was reported as installed, but the owner did not see it. (Confirmed)
-It was packed by an older FS1 X packer and used other digit sizes and places. Whether either is the cause is not known.
+It was packed by an older FS1 X packer and used other digit sizes and places.
+A second Lotus, sent at 00:38 on 31 December 2026 with Fastrack's packing, digit sizes and places, had the same result. So those two were not the whole cause. (Confirmed)
+No face from FS1 X has been seen on the watch yet. The test face looked the same as the one already there, so it proved nothing.
+In the recording, the watch counts to 80 while blocks arrive and from 80 to 100 afterwards. Fastrack sends no other face command after the last block. (Seen)
 
 Without Fastrack running, the watch closed the link after 60 seconds, status 19. (Seen once)
 
