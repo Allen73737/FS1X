@@ -8,3 +8,4 @@ local.properties
 captures/
 btsnoop*
 *.cfa
+.kotlin/
