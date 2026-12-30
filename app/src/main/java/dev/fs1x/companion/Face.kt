@@ -1,0 +1,302 @@
+package dev.fs1x.companion
+
+import android.content.Context
+import android.graphics.*
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.*
+import kotlin.math.*
+
+data class Widget(val k: String, val x: Float, val y: Float, val s: Float = 22f, val text: String = "", val c: String = "Text", val w: Int = 400, val i: Boolean = true)
+
+/** The same design format as design/prototype.html, so designs can be copied between the two. */
+data class Face(
+    val name: String = "Ribbon", val shape: String = "Ribbon", val lines: Int = 30, val thick: Float = 1.5f, val speed: Float = 1f, val amp: Float = 1f,
+    val size: Float = 1f, val glow: Float = 1f, val lx: Float = 50f, val ly: Float = 67f, val colors: List<String> = PALETTES.getValue("Lagoon"), val bg: String = "#000000",
+    val clock: String = "Digital", val font: String = "Clean", val weight: Int = 250, val cs: Float = 134f, val cx: Float = 50f, val cy: Float = 26f,
+    val ink: String = "#ffffff", val mink: String = "", val mweight: Int = 0, val ms: Float = 1f, val track: Float = 0f, val lead: Float = .86f, val shift: Float = 0f,
+    val stretch: Float = 1f, val tilt: Float = 0f, val slant: Float = 0f, val fill: String = "Solid", val ow: Float = 2.5f, val op: Float = 1f, val tglow: Float = 0f,
+    val sep: String = "Colon", val nums: String = "Western", val lz: Boolean = false, val cas: String = "lower", val ticks: String = "Lines", val hands: String = "Round",
+    val sech: Boolean = true, val w: List<Widget> = listOf(Widget("date", 50f, 43f, 25f), Widget("battery", 50f, 89f))
+) {
+    fun json(): JSONObject = JSONObject().apply {
+        put("name", name); put("shape", shape); put("lines", lines); put("thick", thick.d()); put("speed", speed.d()); put("amp", amp.d()); put("size", size.d()); put("glow", glow.d())
+        put("lx", lx.d()); put("ly", ly.d()); put("colors", JSONArray(colors)); put("bg", bg); put("clock", clock); put("font", font); put("weight", weight); put("cs", cs.d()); put("cx", cx.d()); put("cy", cy.d())
+        put("ink", ink); put("mink", mink); put("mweight", mweight); put("ms", ms.d()); put("track", track.d()); put("lead", lead.d()); put("shift", shift.d()); put("stretch", stretch.d())
+        put("tilt", tilt.d()); put("slant", slant.d()); put("fill", fill); put("ow", ow.d()); put("op", op.d()); put("tglow", tglow.d()); put("sep", sep); put("nums", nums); put("lz", lz); put("cas", cas)
+        put("ticks", ticks); put("hands", hands); put("sech", sech)
+        put("w", JSONArray(w.map { JSONObject().put("k", it.k).put("x", it.x.d()).put("y", it.y.d()).put("s", it.s.d()).put("text", it.text).put("c", it.c).put("w", it.w).put("i", it.i) }))
+    }
+
+    /** Same look with far fewer lit pixels. */
+    fun alwaysOn() = copy(name = "Always-on", lines = min(3, lines), thick = 1f, glow = 1.3f, speed = .12f, bg = "#000000", tglow = 0f,
+        fill = if (fill == "Solid" && weight <= 300) "Solid" else "Outline", ow = 1.4f, hands = "Hairline", sech = false, w = w.take(2))
+
+    companion object {
+        private fun Float.d() = (this * 1000).roundToInt() / 1000.0
+        val PALETTES = linkedMapOf(
+            "Lagoon" to listOf("#5fd4e0", "#ffe9d6", "#ff7e6b"), "Rose" to listOf("#ffb3c7", "#fff0ee", "#c93a5e"), "Glacier" to listOf("#4f8dff", "#e8f8ff", "#7fe0ff"),
+            "Meadow" to listOf("#d8f06a", "#f6ffe0", "#23a36b"), "Pearl" to listOf("#8f979b", "#ffffff", "#c9ced1"), "Ember" to listOf("#ff5a36", "#ffd1a1", "#8c1f3d"),
+            "Mint" to listOf("#8ef0d0", "#f1fffb", "#2a8f9e"), "Dusk" to listOf("#f59ab5", "#ffd9a8", "#4d6fd6"), "Citrus" to listOf("#ffe14d", "#fffbe0", "#ff8a3c"), "Ocean" to listOf("#1fb6c9", "#c8fff4", "#2457c5"))
+        val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel")
+        val CLOCKS = listOf("Digital", "Stack", "Split", "Analog", "Words")
+        val FONTS = listOf("Clean", "Serif", "Mono", "Round", "Wide") // bundled with the app
+        private val MORE_FONTS = listOf("Classic", "Couture", "Soft", "Elegant", "Grotesk", "Modern", "Art", "Tall", "Poster", "Block", "Tech", "Space", "Motor", "Dots", "Neon", "Hand")
+        val FILLS = listOf("Solid", "Gradient", "Outline", "Window")
+        val SEPS = linkedMapOf("Colon" to ":", "Dot" to "·", "Bar" to "|", "Space" to " ", "None" to "")
+        val NUMS = listOf("Western", "Devanagari"); val CASES = listOf("lower", "Title", "UPPER")
+        val TICKS = listOf("Lines", "Dots", "Numbers", "Quarters", "None"); val HANDS = listOf("Round", "Sharp", "Hollow", "Hairline")
+        val WIDGETS = linkedMapOf("date" to "Date", "weekday" to "Weekday", "day" to "Day number", "month" to "Month", "next" to "Next event", "steps" to "Steps", "goal" to "Step goal", "battery" to "Watch battery",
+            "heart" to "Heart", "weather" to "Weather", "secs" to "Seconds", "ampm" to "AM or PM", "line" to "Line", "text" to "Text")
+        val INKS = listOf("Text", "Light", "Middle", "Accent")
+        private val HEX = Regex("#[0-9a-fA-F]{6}")
+        fun isHex(s: String) = HEX.matches(s)
+
+        /** Every value from storage, a paste or AI passes through here, so nothing unsafe reaches the drawing code. */
+        fun clean(q: JSONObject, b: Face = Face()): Face {
+            fun n(k: String, lo: Float, hi: Float, d: Float): Float { val v = q.optDouble(k, Double.NaN); return if (v.isFinite()) v.toFloat().coerceIn(lo, hi) else d }
+            fun one(k: String, l: Collection<String>, d: String) = q.opt(k).let { if (it is String && it in l) it else d }
+            fun hex(v: Any?, d: String) = if (v is String && isHex(v)) v.lowercase() else d
+            fun bool(k: String, d: Boolean) = q.opt(k) as? Boolean ?: d
+            fun name() = ((q.opt("name") as? String)?.trim()?.take(18) ?: b.name).ifEmpty { "My face" }
+            val cols = q.optJSONArray("colors")
+            val list = q.optJSONArray("w")
+            return Face(name(), one("shape", SHAPES, b.shape), n("lines", 0f, 44f, b.lines.toFloat()).roundToInt(), n("thick", .5f, 6f, b.thick), n("speed", 0f, 3f, b.speed), n("amp", .1f, 2.5f, b.amp),
+                n("size", .3f, 1.6f, b.size), n("glow", 0f, 1.4f, b.glow), n("lx", 0f, 100f, b.lx), n("ly", 0f, 100f, b.ly), (0..2).map { hex(cols?.opt(it), b.colors[it]) }, dark(hex(q.opt("bg"), b.bg)),
+                one("clock", CLOCKS, b.clock), one("font", FONTS + MORE_FONTS, b.font), n("weight", 100f, 900f, b.weight.toFloat()).roundToInt(), n("cs", 36f, 330f, b.cs), n("cx", 8f, 92f, b.cx), n("cy", 8f, 92f, b.cy),
+                hex(q.opt("ink"), b.ink), if (q.opt("mink") == "") "" else hex(q.opt("mink"), b.mink), if (q.optInt("mweight", -1) == 0) 0 else n("mweight", 100f, 900f, b.mweight.toFloat()).roundToInt(),
+                n("ms", .25f, 1.6f, b.ms), n("track", -.15f, .4f, b.track), n("lead", .55f, 1.5f, b.lead), n("shift", -.6f, .6f, b.shift), n("stretch", .6f, 1.6f, b.stretch), n("tilt", -45f, 45f, b.tilt), n("slant", -20f, 20f, b.slant),
+                one("fill", FILLS, b.fill), n("ow", .5f, 8f, b.ow), n("op", .15f, 1f, b.op), n("tglow", 0f, 1f, b.tglow), one("sep", SEPS.keys, b.sep), one("nums", NUMS, b.nums), bool("lz", b.lz), one("cas", CASES, b.cas),
+                one("ticks", TICKS, b.ticks), one("hands", HANDS, b.hands), bool("sech", b.sech),
+                if (list == null) b.w else (0 until min(list.length(), 8)).mapNotNull { list.optJSONObject(it) }.filter { it.optString("k") in WIDGETS }.map { z ->
+                    fun zn(k: String, lo: Float, hi: Float, d: Float): Float { val v = z.optDouble(k, Double.NaN); return if (v.isFinite()) v.toFloat().coerceIn(lo, hi) else d }
+                    Widget(z.getString("k"), zn("x", 8f, 92f, 50f), zn("y", 6f, 94f, 50f), zn("s", 16f, 90f, 22f), (z.opt("text") as? String).orEmpty().take(24), z.optString("c").takeIf { it in INKS } ?: "Text", zn("w", 100f, 900f, 400f).roundToInt(), z.opt("i") != false)
+                })
+        }
+        fun rgb(h: String): IntArray = intArrayOf(h.substring(1, 3).toInt(16), h.substring(3, 5).toInt(16), h.substring(5, 7).toInt(16))
+        fun argb(h: String): Int = rgb(h).let { (255 shl 24) or (it[0] shl 16) or (it[1] shl 8) or it[2] }
+        private fun dark(h: String): String { val c = rgb(h); val l = c[0] * .3 + c[1] * .6 + c[2] * .1; return if (l <= 46) h else "#" + c.joinToString("") { "%02x".format((it * 46 / l).roundToInt()) } }
+
+        private fun f(name: String, pal: String = "Lagoon") = Face(name = name, colors = PALETTES.getValue(pal))
+        private fun w(k: String, x: Int, y: Int, s: Int = 22) = Widget(k, x.toFloat(), y.toFloat(), s.toFloat())
+        val PRESETS: List<Face> by lazy { listOf(
+            f("Ribbon"),
+            f("Orbit").copy(shape = "Ring", ly = 50f, clock = "Analog", cy = 50f, w = listOf(w("date", 50, 92, 20))),
+            f("Tall").copy(shape = "Column", ly = 50f, clock = "Stack", cs = 246f, weight = 350, cy = 50f, w = emptyList()),
+            f("Lotus", "Rose").copy(shape = "Bloom", ly = 50f, size = 1.12f, font = "Serif", cs = 104f, cy = 50f, w = listOf(w("date", 50, 91, 21))),
+            f("Dunes", "Ember").copy(shape = "Dunes", ly = 58f, amp = 1.2f, cy = 21f, cs = 120f, w = listOf(w("weather", 50, 90, 24))),
+            f("Helix", "Mint").copy(shape = "Helix", lx = 74f, ly = 50f, clock = "Stack", cx = 31f, cy = 42f, cs = 158f, w = listOf(w("date", 33, 80, 21))),
+            f("Tunnel", "Glacier").copy(shape = "Tunnel", ly = 50f, font = "Mono", weight = 300, cs = 86f, cy = 50f, w = emptyList()),
+            f("Nova", "Citrus").copy(shape = "Burst", lines = 40, ly = 50f, cs = 96f, weight = 500, cy = 50f, w = listOf(w("battery", 50, 91))),
+            f("Spoken", "Dusk").copy(clock = "Words", font = "Serif", cs = 76f, cy = 32f, ly = 78f, w = listOf(w("date", 50, 92, 20))),
+            f("Tide", "Ocean").copy(shape = "Dunes", bg = "#03141c", ly = 72f, amp = 1.6f, speed = .6f, font = "Round", weight = 300, cy = 24f, cs = 122f, w = listOf(w("date", 50, 41, 23))),
+            f("Pulse", "Ember").copy(shape = "Ring", ly = 50f, size = .95f, speed = 1.8f, font = "Wide", cs = 58f, weight = 300, cy = 46f, w = listOf(w("date", 50, 60, 24))),
+            f("Silk", "Pearl").copy(shape = "Column", lx = 78f, ly = 50f, lines = 40, thick = 1f, font = "Serif", cs = 120f, cx = 39f, cy = 78f, w = listOf(w("date", 33, 92, 20))),
+            f("Meadow", "Meadow").copy(shape = "Helix", amp = 1.5f, ly = 50f, clock = "Analog", cy = 50f, lines = 22, w = emptyList()),
+            f("Bold", "Citrus").copy(thick = 3f, lines = 16, ly = 78f, clock = "Stack", font = "Wide", weight = 600, cs = 148f, cy = 37f, w = emptyList()),
+            f("Quiet", "Pearl").copy(shape = "Ring", lines = 12, thick = 1f, ly = 50f, size = 1.05f, speed = .4f, glow = .6f, cs = 88f, weight = 200, cy = 50f, w = emptyList()),
+            f("Aperture", "Ember").copy(clock = "Stack", font = "Clean", weight = 900, cs = 300f, lead = .84f, cy = 50f, fill = "Window", shape = "Dunes", lines = 44, glow = 1.4f, thick = 5.5f, amp = 1.5f, ly = 50f, w = emptyList()),
+            f("Sunset", "Dusk").copy(clock = "Stack", weight = 800, cs = 260f, lead = .84f, cy = 50f, fill = "Gradient", lines = 0, w = emptyList()),
+            f("Hollow").copy(clock = "Stack", weight = 700, cs = 206f, lead = .9f, cy = 50f, fill = "Outline", ow = 3f, mink = "#ff7e6b", shape = "Ring", ly = 50f, size = 1.15f, lines = 18, w = emptyList()),
+            f("Devanagari", "Ember").copy(nums = "Devanagari", cs = 134f, weight = 300, cy = 44f, shape = "Bloom", ly = 44f, size = 1.1f, glow = .7f, w = listOf(w("date", 50, 90))),
+            f("Split").copy(clock = "Split", weight = 600, mweight = 300, cs = 230f, ms = .46f, cy = 36f, mink = "#5fd4e0", ly = 76f, w = listOf(w("next", 50, 90))),
+            f("Railway", "Glacier").copy(clock = "Analog", ticks = "Numbers", hands = "Sharp", shape = "Ring", lines = 8, ly = 50f, size = .62f, glow = .45f, cy = 50f, w = emptyList())
+        ) }
+
+        fun surprise(r: Random = Random()): List<String> {
+            fun x(h: Float, s: Float, l: Float): String {
+                fun c(n: Int): Int { val k = (n + h / 30) % 12; return (255 * (l - s * min(l, 1 - l) * max(-1f, min(min(k - 3, 9 - k), 1f)))).roundToInt() }
+                return "#%02x%02x%02x".format(c(0), c(8), c(4))
+            }
+            val h = r.nextFloat() * 360
+            return listOf(x(h, .85f, .62f), x((h + 40) % 360, .9f, .9f), x((h + 90 + r.nextFloat() * 120) % 360, .8f, .58f))
+        }
+
+        fun brief(now: Face) = """You design watch faces for a 410x502 screen. Reply with ONE JSON object only, no other words.
+Fields: name (max 18 characters), shape (${SHAPES.joinToString("|")}), lines 0-44, thick 0.5-6, speed 0-3, amp 0.1-2.5, size 0.3-1.6, glow 0-1.4, lx and ly light centre 0-100, colors [3 vivid #rrggbb that glow on black], bg very dark #rrggbb, clock (${CLOCKS.joinToString("|")}), font (${FONTS.joinToString("|")}), weight 100-900, mweight minutes weight or 0 for same, ms minutes scale 0.25-1.6 (Split uses about 0.46), mink minutes colour or "", track -0.15 to 0.4, lead 0.55-1.5, shift -0.6 to 0.6, stretch 0.6-1.6, tilt -45 to 45, slant -20 to 20, fill (${FILLS.joinToString("|")}; Window shows light only through big heavy digits, use 24+ lines and thick 3+), ow 0.5-8, tglow 0-1, sep (${SEPS.keys.joinToString("|")}), nums (${NUMS.joinToString("|")}), lz true or false, cas (${CASES.joinToString("|")}), ticks (${TICKS.joinToString("|")}), hands (${HANDS.joinToString("|")}), sech true or false, cs clock size (Digital 60-134, Stack 140-300, Split 150-250, Words 50-90, Analog 80-134; Wide needs about 60% of that), cx and cy clock centre percent, ink #rrggbb, w widgets (max 4) [{"k":"${WIDGETS.keys.joinToString("|")}","x":8-92,"y":6-94,"s":16-90,"w":100-900,"c":"${INKS.joinToString("|")}","text":"only for k text"}].
+For a new face give every field and a fresh name, make colour, shape and type express the request, and keep the clock and widgets from overlapping. For a change, give only the fields that change.
+Current face: ${now.json()}"""
+    }
+}
+
+/** Real values for widgets. Unknown readings show as "--", never as invented numbers. */
+class Live(val time: Calendar = Calendar.getInstance(), val next: String = "No events", val battery: Int? = null, val weather: String = "")
+
+object FaceArt {
+    const val W = 410f; const val H = 502f
+    private lateinit var app: Context
+    private val HOURS = listOf("twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven")
+    private val types = HashMap<String, Typeface>()
+    fun init(c: Context) { app = c.applicationContext }
+
+    private fun file(font: String) = when (font) { "Serif", "Classic", "Couture", "Elegant" -> "instrument_serif"; "Mono", "Tech", "Dots" -> "jetbrains_mono"; "Round", "Soft", "Hand" -> "nunito"; "Wide", "Space", "Motor", "Neon" -> "unbounded"; else -> "outfit" }
+    private fun type(font: String, weight: Int): Typeface {
+        val f = file(font); val w = (weight / 50f).roundToInt() * 50
+        return synchronized(types) { types.getOrPut("$f$w") { Typeface.Builder(app.assets, "fonts/$f.ttf").apply { if (f != "instrument_serif") setFontVariationSettings("'wght' $w") }.build() ?: Typeface.DEFAULT } }
+    }
+
+    fun draw(c: Canvas, q: Face, t: Float, live: Live, detail: Int = 72) {
+        c.drawColor(Face.argb(q.bg))
+        if (q.fill == "Window" && q.clock != "Analog") {
+            val all = c.saveLayer(0f, 0f, W, H, null)
+            light(c, q, t, detail)
+            val cut = c.saveLayer(0f, 0f, W, H, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
+            clock(c, q.copy(ink = "#ffffff", mink = "", fill = "Solid", op = 1f, tglow = 0f), live)
+            c.restoreToCount(cut); c.restoreToCount(all)
+        } else { light(c, q, t, detail); clock(c, q, live) }
+        q.w.forEach { widget(c, q, it, live) }
+    }
+
+    private fun gradient(q: Face, x0: Float = 20f, y0: Float = 60f, x1: Float = 390f, y1: Float = 440f) =
+        LinearGradient(x0, y0, x1, y1, q.colors.map(Face::argb).toIntArray(), floatArrayOf(0f, .5f, 1f), Shader.TileMode.CLAMP)
+
+    /** Line for line the ribbon formulas from the prototype. */
+    fun light(c: Canvas, q: Face, time: Float, detail: Int = 72) {
+        if (q.lines == 0 || q.glow == 0f) return
+        val t = time * q.speed; val a = q.amp; val z = q.size; val full = (PI * 2).toFloat()
+        val ox = (q.lx - 50) * 4.1f; val oy = (q.ly - 50) * 5.02f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = q.thick; strokeJoin = Paint.Join.ROUND; shader = gradient(q); xfermode = PorterDuffXfermode(PorterDuff.Mode.ADD) }
+        val path = Path()
+        for (i in 0 until q.lines) {
+            val u = if (q.lines > 1) i / (q.lines - 1f) else .5f
+            p.alpha = ((q.glow * (.1f + .62f * sin(u * 2.6f + .3f).pow(2))).coerceIn(0f, 1f) * 255).roundToInt()
+            path.rewind()
+            for (j in 0..detail) {
+                val s = j / detail.toFloat(); val r = s * full; val x: Float; val y: Float
+                when (q.shape) {
+                    "Ribbon", "Column" -> {
+                        val f = (sin(s * 3.1f + t * .5f + u * 1.4f) * 58 + sin(s * 6.3f - t * .33f + u * 3) * 20 + (u - .5f) * 120 * sin(s * 2.6f + t * .24f)) * a
+                        if (q.shape == "Column") { x = 205 + f * 1.5f; y = s * 542 - 20 } else { x = s * 450 - 20; y = 251 + f }
+                    }
+                    "Dunes" -> { x = s * 450 - 20; y = 66 + u * 370 + (sin(s * 5 + u * 6 + t * .5f) * 26 + sin(s * 11 - t * .4f + u * 9) * 10) * a }
+                    "Helix" -> { val h = s * 7 + t * .8f + (i % 2) * PI.toFloat(); x = 205 + (sin(h) * 88 + (u - .5f) * 70 * cos(h)) * a; y = s * 542 - 20 }
+                    "Burst" -> { val b = u * full + sin(t * .3f + s * 2.2f) * .4f * a; val d = (26 + s * 215) * z; x = 205 + cos(b) * d; y = 251 + sin(b) * d }
+                    else -> {
+                        val d = when (q.shape) {
+                            "Ring" -> 150 + ((u - .5f) * 46 * sin(r * 2 + t * .7f) + sin(r * 3 - t * .9f + u * 2) * 9) * a
+                            "Bloom" -> (36 + u * 135) * (.78f + .24f * a * sin(r * 6 + t * .4f + u * 2.2f))
+                            else -> (24 + u * 190) * (1 + .06f * a * sin(t + u * 8)) / (cos(r).pow(4) + sin(r).pow(4)).pow(.25f)
+                        }
+                        val b = if (q.shape == "Tunnel") r + u * .7f * a + t * .1f else r
+                        x = 205 + cos(b) * d * z; y = 251 + sin(b) * d * z
+                    }
+                }
+                if (j == 0) path.moveTo(x + ox, y + oy) else path.lineTo(x + ox, y + oy)
+            }
+            c.drawPath(path, p)
+        }
+    }
+
+    private fun ink(q: Face, size: Float, weight: Int, colour: Int, font: String = q.font) = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = type(font, weight); textSize = size; color = colour; textAlign = Paint.Align.CENTER; letterSpacing = q.track; textScaleX = q.stretch; textSkewX = -tan(Math.toRadians(q.slant.toDouble())).toFloat()
+        fontFeatureSettings = "'tnum','lnum'"
+    }
+    private fun style(p: Paint, q: Face, x: Float, y: Float) {
+        when (q.fill) {
+            "Outline" -> { p.style = Paint.Style.STROKE; p.strokeWidth = q.ow; p.strokeJoin = Paint.Join.ROUND }
+            "Gradient" -> p.shader = gradient(q, x - p.textSize * .7f, y - p.textSize * .5f, x + p.textSize * .7f, y + p.textSize * .5f)
+            else -> if (q.tglow > 0) p.setShadowLayer(p.textSize * .16f * q.tglow + .1f, 0f, 0f, p.color)
+        }
+        p.alpha = (q.op * 255).roundToInt()
+    }
+    private fun text(c: Canvas, s: String, x: Float, y: Float, p: Paint) {
+        val b = Rect(); p.getTextBounds("0", 0, 1, b); c.drawText(s, x, y + b.height() / 2f, p)
+    }
+
+    fun words(minute: Int): String {
+        val ones = "twelve one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(" ")
+        val tens = listOf("", "", "twenty", "thirty", "forty", "fifty")
+        return when { minute == 0 -> "o’clock"; minute < 10 -> "oh " + ones[minute]; minute < 20 -> ones[minute]; minute % 10 == 0 -> tens[minute / 10]; else -> tens[minute / 10] + "\n" + ones[minute % 10] }
+    }
+    private fun numerals(s: String, q: Face) = if (q.nums == "Devanagari") s.map { if (it in '0'..'9') '०' + (it - '0') else it }.joinToString("") else s
+
+    private fun clock(c: Canvas, q: Face, live: Live) {
+        val x = q.cx * 4.1f; val y = q.cy * 5.02f
+        c.save(); c.rotate(q.tilt, x, y)
+        val h12 = live.time.get(Calendar.HOUR_OF_DAY) % 12; val hour = if (h12 == 0) 12 else h12; val minute = live.time.get(Calendar.MINUTE)
+        val hs = numerals(if (q.lz) "%02d".format(hour) else "$hour", q); val msT = numerals("%02d".format(minute), q)
+        val hi = Face.argb(q.ink); val mi = Face.argb(q.mink.ifEmpty { q.ink }); val mw = if (q.mweight == 0) q.weight else q.mweight
+        val hp = ink(q, q.cs, q.weight, hi); val mp = ink(q, q.cs * q.ms, mw, mi)
+        when (q.clock) {
+            "Analog" -> analog(c, q, live, x, y)
+            "Stack" -> {
+                val gap = q.cs * q.lead / 2
+                style(hp, q, x, y - gap); style(mp, q, x, y + gap)
+                text(c, hs, x, y - gap, hp); text(c, msT, x + q.shift * q.cs, y + gap, mp)
+            }
+            "Words" -> {
+                val lines = (listOf(HOURS[hour % 12]) + words(minute).split("\n"))
+                    .map { s -> when (q.cas) { "UPPER" -> s.uppercase(); "Title" -> s.split(" ").joinToString(" ") { it.replaceFirstChar(Char::uppercase) }; else -> s } }
+                val step = q.cs * q.lead
+                lines.forEachIndexed { i, s ->
+                    val p = ink(q, q.cs, if (i == 0) q.weight else mw, if (i == 0) hi else mi); val ly = y + (i - (lines.size - 1) / 2f) * step
+                    style(p, q, x, ly); text(c, s, x, ly, p)
+                }
+            }
+            else -> {
+                hp.textAlign = Paint.Align.LEFT; mp.textAlign = Paint.Align.LEFT
+                val sep = if (q.clock == "Split") "" else Face.SEPS.getValue(q.sep)
+                val pad = if (q.clock == "Split") q.cs * .06f else 0f
+                val a = hp.measureText(hs); val b = if (sep.isEmpty()) 0f else hp.measureText(sep); val m = mp.measureText(msT)
+                var left = x - (a + b + pad + m) / 2
+                style(hp, q, x, y); style(mp, q, x, y)
+                text(c, hs, left, y, hp); left += a
+                if (sep.isNotEmpty()) { text(c, sep, left, y, hp); left += b }
+                val box = Rect(); hp.getTextBounds("0", 0, 1, box); val small = Rect(); mp.getTextBounds("0", 0, 1, small)
+                text(c, msT, left + pad, if (q.clock == "Split") y - (box.height() - small.height()) / 2f else y, mp)
+            }
+        }
+        c.restore()
+    }
+
+    private fun analog(c: Canvas, q: Face, live: Live, x: Float, y: Float) {
+        val r = 176f * q.cs / 134f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Face.argb(q.ink); strokeCap = Paint.Cap.ROUND; alpha = (q.op * 255).roundToInt() }
+        if (q.ticks == "Numbers") { val np = ink(q, r * .17f, q.weight.coerceAtLeast(300), Face.argb(q.ink)); for (n in 1..12) { val a = n * PI / 6; text(c, numerals("$n", q), x + (sin(a) * r * .92).toFloat(), y - (cos(a) * r * .92).toFloat(), np) } }
+        else if (q.ticks != "None") for (n in 0 until 60) {
+            val big = n % 5 == 0
+            if ((q.ticks == "Quarters" && n % 15 != 0) || (q.ticks == "Dots" && !big)) continue
+            val a = n * PI / 30; val sx = sin(a).toFloat(); val cy = -cos(a).toFloat()
+            if (q.ticks == "Dots") c.drawCircle(x + sx * r, y + cy * r, 4f, p)
+            else { p.strokeWidth = if (big) 3f else 1.2f; val inr = r - if (big) 18 else 9; c.drawLine(x + sx * inr, y + cy * inr, x + sx * r, y + cy * r, p) }
+        }
+        val s = live.time.get(Calendar.SECOND) + live.time.get(Calendar.MILLISECOND) / 1000f; val m = live.time.get(Calendar.MINUTE) + s / 60; val h = live.time.get(Calendar.HOUR) + m / 60
+        fun hand(deg: Float, len: Float, wide: Float, colour: Int) {
+            c.save(); c.rotate(deg, x, y); p.color = colour; p.alpha = (q.op * 255).roundToInt()
+            when (q.hands) {
+                "Sharp" -> c.drawPath(Path().apply { moveTo(x - wide * .7f, y + 14); lineTo(x, y - len); lineTo(x + wide * .7f, y + 14); close() }, p)
+                "Hollow" -> { p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; c.drawRoundRect(x - wide * .8f, y - len, x + wide * .8f, y - 8, wide, wide, p); p.style = Paint.Style.FILL }
+                else -> { p.strokeWidth = if (q.hands == "Hairline") 2f else wide; c.drawLine(x, y, x, y - len, p) }
+            }
+            c.restore()
+        }
+        hand(h * 30, r * .54f, 11f, Face.argb(q.ink)); hand(m * 6, r * .82f, 8f, Face.argb(q.mink.ifEmpty { q.ink }))
+        if (q.sech) { p.strokeWidth = 2.5f; p.color = Face.argb(q.colors[2]); c.save(); c.rotate(s * 6, x, y); c.drawLine(x, y + 22, x, y - r * .9f, p); c.restore() }
+        p.color = Face.argb(q.ink); c.drawCircle(x, y, 7f, p)
+    }
+
+    fun value(w: Widget, live: Live): String {
+        fun d(f: String) = SimpleDateFormat(f, Locale.ENGLISH).apply { timeZone = live.time.timeZone }.format(live.time.time)
+        return when (w.k) {
+            "date" -> d("EEE d MMM"); "weekday" -> d("EEEE"); "day" -> d("d"); "month" -> d("MMMM"); "next" -> live.next
+            "steps" -> "-- steps"; "goal" -> "--%"; "heart" -> "-- bpm"; "battery" -> (live.battery?.toString() ?: "--") + "%"; "weather" -> live.weather.ifEmpty { "--°" }
+            "secs" -> d("ss"); "ampm" -> d("a"); "text" -> w.text.ifEmpty { "Hello" }; else -> ""
+        }
+    }
+    private fun widget(c: Canvas, q: Face, w: Widget, live: Live) {
+        val colour = when (w.c) { "Light" -> q.colors[0]; "Middle" -> q.colors[1]; "Accent" -> q.colors[2]; else -> q.ink }
+        val x = w.x * 4.1f; val y = w.y * 5.02f
+        val p = ink(q.copy(track = 0f, stretch = 1f, slant = 0f), w.s, w.w, Face.argb(colour))
+        if (w.k == "line") { p.strokeWidth = 2f; c.drawLine(x - w.s * 2, y, x + w.s * 2, y, p) } else text(c, value(w, live), x, y, p)
+    }
+
+    fun bitmap(q: Face, live: Live, scale: Float = 1f, detail: Int = 72): Bitmap =
+        Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888).also { val c = Canvas(it); c.scale(scale, scale); draw(c, q, 3f, live, detail) }
+
+    /** Share of the screen that is lit, for the always-on limit. */
+    fun lit(q: Face, live: Live): Float {
+        val b = bitmap(q, live, .5f, 40); val px = IntArray(b.width * b.height); b.getPixels(px, 0, b.width, 0, 0, b.width, b.height)
+        return px.sumOf { max(max(it shr 16 and 255, it shr 8 and 255), it and 255) / 255.0 }.toFloat() / px.size * 100
+    }
+}

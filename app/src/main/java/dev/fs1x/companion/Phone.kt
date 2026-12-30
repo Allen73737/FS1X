@@ -1,0 +1,169 @@
+package dev.fs1x.companion
+
+import android.Manifest
+import android.app.*
+import android.content.*
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.CalendarContract
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+import androidx.core.app.NotificationManagerCompat
+import kotlinx.coroutines.*
+import java.text.SimpleDateFormat
+import java.util.*
+
+class App : Application() {
+    override fun onCreate() { super.onCreate(); Store.init(this); FaceArt.init(this); Wrist.channel(this) }
+}
+
+/** Shows a normal phone notification. The Fastrack app can pass it on to the watch if its settings allow. */
+object Wrist {
+    private const val CHANNEL = "wrist"
+    fun channel(c: Context) = c.getSystemService(NotificationManager::class.java)
+        .createNotificationChannel(NotificationChannel(CHANNEL, "Sent to your wrist", NotificationManager.IMPORTANCE_HIGH))
+    fun allowed(c: Context) = NotificationManagerCompat.from(c).areNotificationsEnabled()
+    fun send(c: Context, title: String, text: String, id: Int = (System.currentTimeMillis() % 1_000_000).toInt() + 1000): Boolean {
+        if (!allowed(c)) return false
+        val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_note)
+            .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
+            .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
+        return true
+    }
+}
+
+object Alarms {
+    const val FOCUS_ID = 1
+    private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, AlarmReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+    fun set(c: Context, r: Reminder) = at(c, r.id, r.at)
+    fun at(c: Context, id: Int, time: Long) {
+        val m = c.getSystemService(AlarmManager::class.java)
+        if (exact(c)) m.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent(c, id)) else m.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, time, intent(c, id))
+    }
+    fun cancel(c: Context, id: Int) = c.getSystemService(AlarmManager::class.java).cancel(intent(c, id))
+}
+
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        val id = i.getIntExtra("id", 0)
+        if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
+        val r = Store.reminders.firstOrNull { it.id == id } ?: return
+        Store.removeReminder(id); Wrist.send(c, "Reminder", r.text, id)
+    }
+}
+
+/** Android forgets alarms after a restart, so they are set again here. */
+class BootReceiver : BroadcastReceiver() {
+    override fun onReceive(c: Context, i: Intent) {
+        Store.reminders.toList().forEach { Alarms.set(c, it) }
+        if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
+    }
+}
+
+object Focus {
+    fun canSilence(c: Context) = c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+    fun start(c: Context, minutes: Int, silence: Boolean) {
+        val m = c.getSystemService(NotificationManager::class.java)
+        // Leave Do Not Disturb alone if the owner already turned it on.
+        val quiet = silence && canSilence(c) && m.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
+        if (quiet) m.setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_PRIORITY)
+        val ends = System.currentTimeMillis() + minutes * 60_000L
+        Store.focus(ends, quiet); Alarms.at(c, Alarms.FOCUS_ID, ends)
+    }
+    fun stop(c: Context) {
+        if (Store.focusSilenced && canSilence(c)) c.getSystemService(NotificationManager::class.java).setInterruptionFilter(NotificationManager.INTERRUPTION_FILTER_ALL)
+        Alarms.cancel(c, Alarms.FOCUS_ID); Store.focus(0, false)
+    }
+}
+
+object Agenda {
+    fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
+    /** What is left of today, as (start time, title). */
+    fun today(c: Context): List<Pair<Long, String>> {
+        if (!allowed(c)) return emptyList()
+        val now = System.currentTimeMillis()
+        val end = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59) }.timeInMillis
+        val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().let { ContentUris.appendId(it, now); ContentUris.appendId(it, end); it.build() }
+        return try {
+            c.contentResolver.query(uri, arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.TITLE), null, null, CalendarContract.Instances.BEGIN)?.use {
+                buildList { while (it.moveToNext() && size < 12) add(it.getLong(0) to (it.getString(1) ?: "Busy")) }
+            } ?: emptyList()
+        } catch (e: Exception) { emptyList() }
+    }
+}
+
+object MessageRules {
+    private val SECRET = Regex("\\b(otp|one[- ]time|verification|passcode|password|pin|cvv|security code|login code)\\b", RegexOption.IGNORE_CASE)
+    /** Codes and passwords are never sent to an AI provider or saved. */
+    fun private(text: String) = SECRET.containsMatchIn(text)
+    fun long(text: String) = text.length > 90
+}
+
+/** Reads notifications only from apps the owner picked, and only while summaries are on. */
+class MessageListener : NotificationListenerService() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val waiting = HashMap<String, Job>()
+
+    override fun onNotificationPosted(n: StatusBarNotification) {
+        if (!Store.summariesOn || n.packageName == packageName || n.packageName !in Store.apps || n.isOngoing) return
+        if (n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+        val x = n.notification.extras
+        val who = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().take(60)
+        val text = (x.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: x.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty().trim().take(6000)
+        if (text.isEmpty() || MessageRules.private("$who $text")) return
+        val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(n.packageName, 0)).toString() } catch (e: Exception) { "Message" }
+        scope.launch {
+            waiting[n.key]?.cancel()
+            waiting[n.key] = launch {
+                delay(3000) // several quick updates become one summary
+                val short = if (!MessageRules.long(text)) text else if (!Ai.ready()) return@launch else try {
+                    Ai.ask(this@MessageListener, "Shorten a phone message for a smartwatch. Reply with at most 18 plain words. Keep names, times, places and any request. Do not add anything. ${Ai.DATA_RULE}", listOf(Msg(true, "Message:\n$text"))).take(240)
+                } catch (e: AiError) { return@launch }
+                val old = Store.summaries.firstOrNull()
+                if (old?.who == who && old.text == short) return@launch
+                Store.addSummary(Summary(label, who, short, System.currentTimeMillis()))
+                if (Store.toWrist && MessageRules.long(text)) Wrist.send(this@MessageListener, who.ifEmpty { label }, short, n.key.hashCode())
+            }
+        }
+    }
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+}
+
+/** Simple spoken commands that run at once, without AI. */
+sealed class Quick {
+    data class SaveNote(val text: String) : Quick()
+    data class Remind(val text: String, val at: Long) : Quick()
+    data class StartFocus(val minutes: Int) : Quick()
+
+    companion object {
+        fun parse(input: String, now: Calendar = Calendar.getInstance()): Quick? {
+            val s = input.trim().trimEnd('.', '!')
+            Regex("^(?:save (?:a )?note|note|remember)(?: that)?[:,]?\\s+(.+)", RegexOption.IGNORE_CASE).find(s)?.let { return SaveNote(it.groupValues[1]) }
+            Regex("^(?:start )?(?:a )?(?:(?:focus|timer)(?: for)? (\\d{1,3})(?: ?min\\w*)?|(\\d{1,3})[- ]?min\\w* (?:focus|timer))$", RegexOption.IGNORE_CASE).find(s)?.let {
+                val m = it.groupValues.drop(1).first { g -> g.isNotEmpty() }.toInt(); if (m in 1..180) return StartFocus(m)
+            }
+            Regex("^remind me (?:to )?(.+?) in (\\d{1,4}) ?(min\\w*|hours?|hrs?)$", RegexOption.IGNORE_CASE).find(s)?.let {
+                val (what, n, unit) = it.destructured
+                return Remind(what, now.timeInMillis + n.toLong() * if (unit.startsWith("h", true)) 3_600_000L else 60_000L)
+            }
+            Regex("^remind me (?:to )?(.+?) at (\\d{1,2})(?:[:.](\\d{2}))? ?([ap])?\\.?m?\\.?$", RegexOption.IGNORE_CASE).find(s)?.let {
+                val (what, h0, m0, ap) = it.destructured
+                var h = h0.toInt(); val m = m0.ifEmpty { "0" }.toInt()
+                if (m > 59 || h > 23 || (ap.isNotEmpty() && h !in 1..12)) return null
+                if (ap.equals("p", true) && h < 12) h += 12
+                if (ap.equals("a", true) && h == 12) h = 0
+                val t = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }
+                // "at 5" said in the afternoon means 5 pm, not tomorrow morning.
+                if (ap.isEmpty() && h in 1..11 && t <= now) t.add(Calendar.HOUR_OF_DAY, 12)
+                if (t <= now) t.add(Calendar.DAY_OF_YEAR, 1)
+                return Remind(what, t.timeInMillis)
+            }
+            return null
+        }
+    }
+}
+
+fun clock(at: Long): String = SimpleDateFormat("h:mm a", Locale.getDefault()).format(Date(at))
+fun dayClock(at: Long): String = SimpleDateFormat("EEE d MMM, h:mm a", Locale.getDefault()).format(Date(at))

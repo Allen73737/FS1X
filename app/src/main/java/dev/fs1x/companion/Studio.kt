@@ -1,0 +1,118 @@
+package dev.fs1x.companion
+
+import android.content.*
+import android.graphics.Bitmap
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import kotlinx.coroutines.*
+import org.json.JSONObject
+import java.io.File
+import kotlin.math.roundToInt
+
+@Composable fun StudioScreen() {
+    val c = LocalContext.current; val scope = rememberCoroutineScope(); val f = Store.face; val now = live()
+    var tab by rememberSaveable { mutableStateOf("Faces") }; var aod by rememberSaveable { mutableStateOf(false) }; var ask by rememberSaveable { mutableStateOf("") }; var note by remember { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
+    val undo = remember { mutableStateListOf<Face>() }; var changedAt by remember { mutableLongStateOf(0L) }
+    // A drag on a slider counts as one step to undo.
+    fun set(n: Face) { val t = System.currentTimeMillis(); if (t - changedAt > 700) { undo.add(f); if (undo.size > 40) undo.removeAt(0) }; changedAt = t; Store.pickFace(n) }
+    fun design(q: String) { if (q.isBlank() || busy) return; busy = true; note = "Designing…"; scope.launch { note = try {
+        val j = Ai.json(Ai.ask(c, Face.brief(f), listOf(Msg(true, q))))
+        if (j == null) "That didn’t come back as a design. Try again." else { val n = Face.clean(j, f); changedAt = 0; undo.add(f); Store.pickFace(n); ask = ""; "Made ${n.name}. Save it if you like it." }
+    } catch (e: AiError) { e.message!! } finally { busy = false } } }
+    val talk = rememberSpeech { design(it) }
+
+    Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
+        Box(Modifier.fillMaxWidth(), Alignment.Center) { Box(Modifier.clip(RoundedCornerShape21).background(Color(0xFF191C1D)).padding(7.dp)) { WatchFace(if (aod) f.alwaysOn() else f, Modifier.height(230.dp), true) } }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically) { Choice("Always-on", aod) { aod = !aod }; Quiet("Undo", undo.isNotEmpty()) { Store.pickFace(undo.removeAt(undo.lastIndex)); changedAt = 0 }; Go("Save") { Store.saveFace(if (Face.PRESETS.any { it.name == f.name }) f.copy(name = ("My " + f.name).take(18)).also(Store::pickFace) else f); note = "Saved on this phone" } }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 18.dp).padding(top = 8.dp, bottom = 28.dp), Arrangement.spacedBy(10.dp)) {
+            if (aod) { val lit by produceState(0f, f) { delay(250); value = withContext(Dispatchers.Default) { FaceArt.lit(f.alwaysOn(), now()) } }
+                Small("${"%.1f".format(lit)}% of the screen is lit. " + if (lit > 15) "That is over 15%, the usual limit. Try fewer lines or a thinner weight." else "That is under 15%, the usual limit for always-on.") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Input(ask, "Describe a face", Modifier.weight(1f)) { ask = it }; if (ask.isBlank()) Quiet("Talk", !busy) { talk() } else Go("Make", !busy) { design(ask) } }
+            if (note.isNotEmpty()) Small(note, Cream)
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { listOf("Faces", "Light", "Colours", "Type", "Widgets").forEach { t -> Choice(t, tab == t) { tab = t } } }
+            when (tab) {
+                "Faces" -> {
+                    if (Store.faces.isNotEmpty()) { Head("Your faces"); Gallery(Store.faces, f) { set(it) } }
+                    Head("Ready made"); Gallery(Face.PRESETS, f) { set(it) }
+                    Wrap {
+                        Quiet("Copy design") { c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("FS1 X face", f.json().toString())); note = "Design copied" }
+                        Quiet("Paste design") { val t = c.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(c)?.toString(); try { set(Face.clean(JSONObject(t!!))); note = "Design pasted" } catch (e: Exception) { note = "That isn’t a face design" } }
+                        Quiet("Share picture") { scope.launch { picture(c, f, now()) } }
+                        if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
+                    }
+                    Small("Faces can’t be sent to the watch yet. Its face format hasn’t been decoded.")
+                }
+                "Light" -> { Options("Shape", Face.SHAPES, f.shape) { set(f.copy(shape = it)) }
+                    Range("Lines", f.lines.toFloat(), 0f, 44f, 0) { set(f.copy(lines = it.roundToInt())) }; Range("Thickness", f.thick, .5f, 6f) { set(f.copy(thick = it)) }; Range("Movement", f.amp, .1f, 2.5f) { set(f.copy(amp = it)) }; Range("Speed", f.speed, 0f, 3f) { set(f.copy(speed = it)) }
+                    Range("Size", f.size, .3f, 1.6f) { set(f.copy(size = it)) }; Range("Brightness", f.glow, 0f, 1.4f) { set(f.copy(glow = it)) }; Range("Left, right", f.lx, 0f, 100f, 0) { set(f.copy(lx = it)) }; Range("Up, down", f.ly, 0f, 100f, 0) { set(f.copy(ly = it)) } }
+                "Colours" -> {
+                    Head("Palettes"); Wrap { Face.PALETTES.forEach { (n, p) -> Box(Modifier.size(52.dp).clip(CircleShape).background(Brush.linearGradient(p.map { Color(Face.argb(it)) })).clickable { set(f.copy(colors = p)) }.semantics { contentDescription = "$n palette" }) } }
+                    Go("Surprise me") { set(f.copy(colors = Face.surprise())) }
+                    listOf("Light 1", "Light 2", "Light 3").forEachIndexed { i, n -> Hex(n, f.colors[i]) { h -> set(f.copy(colors = f.colors.toMutableList().also { it[i] = h })) } }
+                    Hex("Hours and text", f.ink) { set(f.copy(ink = it)) }; Hex("Minutes", f.mink.ifEmpty { f.ink }) { set(f.copy(mink = it)) }; if (f.mink.isNotEmpty()) Quiet("Minutes same as hours") { set(f.copy(mink = "")) }
+                    Hex("Background", f.bg) { set(Face.clean(JSONObject().put("bg", it), f)) }
+                }
+                "Type" -> {
+                    Options("Clock", Face.CLOCKS, f.clock) { set(f.copy(clock = it, cs = when (it) { "Stack" -> 220f; "Split" -> 210f; "Words" -> 76f; else -> 120f })) }
+                    Options("Typeface", Face.FONTS, f.font) { set(f.copy(font = it)) }
+                    if (f.clock == "Analog") { Options("Marks", Face.TICKS, f.ticks) { set(f.copy(ticks = it)) }; Options("Hands", Face.HANDS, f.hands) { set(f.copy(hands = it)) }; Toggle("Second hand", null, f.sech) { set(f.copy(sech = it)) } }
+                    else { Options("Fill", Face.FILLS, f.fill) { set(f.copy(fill = it)) }; if (f.clock != "Words") { Options("Numerals", Face.NUMS, f.nums) { set(f.copy(nums = it)) }; Toggle("Leading zero", null, f.lz) { set(f.copy(lz = it)) } } else Options("Letters", Face.CASES, f.cas) { set(f.copy(cas = it)) }
+                        if (f.clock == "Digital") Options("Separator", Face.SEPS.keys.toList(), f.sep) { set(f.copy(sep = it)) } }
+                    Range("Clock size", f.cs, 36f, 330f, 0) { set(f.copy(cs = it)) }; Range("Weight", f.weight.toFloat(), 100f, 900f, 0) { set(f.copy(weight = it.roundToInt())) }
+                    if (f.clock != "Analog") { Range("Minute size", f.ms, .25f, 1.6f) { set(f.copy(ms = it)) }; Range("Letter gap", f.track, -.15f, .4f) { set(f.copy(track = it)) }; Range("Stretch", f.stretch, .6f, 1.6f) { set(f.copy(stretch = it)) }; Range("Slant", f.slant, -20f, 20f, 0) { set(f.copy(slant = it)) }
+                        if (f.clock == "Stack" || f.clock == "Words") Range("Line gap", f.lead, .55f, 1.5f) { set(f.copy(lead = it)) }; if (f.fill == "Outline") Range("Outline", f.ow, .5f, 8f) { set(f.copy(ow = it)) }; if (f.fill == "Solid") Range("Text glow", f.tglow, 0f, 1f) { set(f.copy(tglow = it)) } }
+                    Range("Tilt", f.tilt, -45f, 45f, 0) { set(f.copy(tilt = it)) }; Range("Left, right", f.cx, 8f, 92f, 0) { set(f.copy(cx = it)) }; Range("Up, down", f.cy, 8f, 92f, 0) { set(f.copy(cy = it)) }
+                }
+                else -> Widgets(f, ::set)
+            }
+        }
+    }
+}
+private val RoundedCornerShape21 = androidx.compose.foundation.shape.RoundedCornerShape(percent = 22)
+
+@Composable private fun Widgets(f: Face, set: (Face) -> Unit) {
+    var i by remember { mutableIntStateOf(0) }; val z = f.w.getOrNull(i)
+    fun put(n: Widget) = set(f.copy(w = f.w.toMutableList().also { it[i] = n }))
+    Head("Add"); Wrap { Face.WIDGETS.forEach { (k, n) -> Choice(n, false) { if (f.w.size < 8) { set(f.copy(w = f.w + Widget(k, 50f, 62f, 24f, if (k == "text") "Your words" else ""))); i = f.w.size } } } }
+    Small("Steps, step goal and heart show “--” until the watch’s health data is decoded.")
+    if (f.w.isNotEmpty()) { Head("On this face"); Wrap { f.w.forEachIndexed { n, w -> Choice(Face.WIDGETS.getValue(w.k), n == i) { i = n } } } }
+    if (z != null) {
+        if (z.k == "text") Input(z.text, "Words") { put(z.copy(text = it.take(24))) }
+        Range("Size", z.s, 16f, 90f, 0) { put(z.copy(s = it)) }; Range("Weight", z.w.toFloat(), 100f, 900f, 0) { put(z.copy(w = it.roundToInt())) }; Range("Left, right", z.x, 8f, 92f, 0) { put(z.copy(x = it)) }; Range("Up, down", z.y, 6f, 94f, 0) { put(z.copy(y = it)) }
+        Options("Colour", Face.INKS, z.c) { put(z.copy(c = it)) }
+        Quiet("Remove this") { set(f.copy(w = f.w.filterIndexed { n, _ -> n != i })); i = 0 }
+    }
+}
+@Composable private fun Gallery(l: List<Face>, now: Face, pick: (Face) -> Unit) = LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) { items(l) { q ->
+    Column(Modifier.width(92.dp).clickable { pick(q) }, horizontalAlignment = Alignment.CenterHorizontally) { WatchFace(q, Modifier.fillMaxWidth().border(2.dp, if (q.name == now.name) Cream else Color.Transparent, RoundedCornerShape21)); Text(q.name, maxLines = 1, style = MaterialTheme.typography.bodySmall) } } }
+@Composable private fun Options(n: String, l: List<String>, on: String, pick: (String) -> Unit) { Head(n); Wrap { l.forEach { o -> Choice(o, o == on) { pick(o) } } } }
+@Composable private fun Range(n: String, v: Float, a: Float, b: Float, digits: Int = 2, set: (Float) -> Unit) = Column {
+    Row { Text(n, Modifier.weight(1f)); Small("%.${digits}f".format(v)) }
+    Slider(v.coerceIn(a, b), set, valueRange = a..b, modifier = Modifier.semantics { contentDescription = n }, colors = SliderDefaults.colors(inactiveTrackColor = Field))
+}
+@Composable private fun Hex(n: String, v: String, set: (String) -> Unit) {
+    var t by remember(v) { mutableStateOf(v) }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.size(44.dp).clip(CircleShape).background(Color(Face.argb(v))).border(2.dp, Color.White, CircleShape)); Input(t, n, Modifier.weight(1f)) { t = it.take(7); if (Face.isHex(t)) set(t.lowercase()) } }
+}
+private suspend fun picture(c: Context, f: Face, live: Live) {
+    val file = File(c.cacheDir, "shared/face.png")
+    withContext(Dispatchers.IO) { file.parentFile!!.mkdirs(); val b = FaceArt.bitmap(f, live, 2f); file.outputStream().use { b.compress(Bitmap.CompressFormat.PNG, 100, it) } }
+    val u = FileProvider.getUriForFile(c, "dev.fs1x.companion.files", file)
+    c.open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, u).apply { clipData = ClipData.newRawUri(null, u) }.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Share picture"))
+}

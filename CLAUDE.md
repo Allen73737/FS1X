@@ -8,16 +8,19 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 
 ## State
 
-- `app/` is a small Java app using only the Android framework. It connects to the paired watch and reads its battery.
-- An equivalent build was confirmed on the real watch: `AT+GBS?` returned `AT+GBS:93,0`.
-- The Gradle files here have not been built yet. Get a clean build before changing any features.
+- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio.
+- `probe/` is the original small Java battery test (package `dev.fs1x.probe`). Version 0.2 was confirmed on the real watch on 30 December 2026. Keep it as a known-good reference.
+- The command allowlist is `WatchProtocol` in `app/src/main/java/dev/fs1x/companion/WatchLink.kt`, with tests in `LogicTest.kt`.
+- Steps, heart rate, sleep and sending faces are not decoded. The app says so and must never show invented readings.
+- Bundled fonts are under the SIL Open Font License. See `docs/licenses/`.
 
 ## Build on Windows 11, without Android Studio
 
 - Needs JDK 17 and the Android command-line tools with platform-tools, platform 35 and matching build tools.
 - Check what is already installed first. Ask the owner before installing anything or accepting licences.
 - Put the SDK path in `local.properties`.
-- Build: `.\gradlew.bat assembleDebug`
+- Build: `.\gradlew.bat :app:assembleDebug`
+- Test: `.\gradlew.bat :app:testDebugUnitTest`
 - Install: `adb install -r app\build\outputs\apk\debug\app-debug.apk`
 
 ## Watch safety rules
