@@ -72,8 +72,41 @@ If so, an FS1 X app can watch the watch's replies while the Fastrack app is in u
 - Battery: FS1 X 1.0 read 80% from the watch with `AT+GBS?`. (Confirmed)
 - Notifications: the owner reported that an FS1 X test notification works. FS1 X posts a normal phone notification and Fastrack Smart World passes it on to the watch. (Confirmed by the owner)
 - Watch face: a 410x502 PNG of the FS1 X ribbon was installed with Fastrack Smart World (Watch faces, Custom, Select from Gallery). Fastrack adds the live time and date. The owner saw it on the watch. (Confirmed)
-- A photo face replaces the downloaded face on the watch. The Bluetooth transfer was recorded and is not decoded yet.
+- A photo face replaces the downloaded face on the watch. The Bluetooth transfer is described under "Watch face transfer".
 - FS1 X sends no notification command itself. The Bluetooth command Fastrack uses is still unknown.
+
+## Watch face transfer
+
+Recorded on 30 December 2026 while Fastrack Smart World installed one photo face. FS1 X has never sent any of this.
+Seen = present in the recording. Numbers are big-endian.
+
+Order of events (Seen):
+
+1. App sends a `BG` header with type `01` on `ffb1`. The watch answers on `ffb2` with type `81` and device details.
+2. App sends `AT+SUM:20` on `ffb3`. The watch repeats it, then sends `AT+FSS:25,1`. (Meaning is a guess: start)
+3. App sends 71 blocks on `ffb1`. The watch answers each with the same header and type `83`.
+4. The watch sends `AT+FSS:23,<n>` with n rising. (Guess: progress in percent)
+5. The watch sends `AT+FSS:25,0`. (Guess: finished)
+
+Block header, 20 bytes:
+
+| Bytes | Meaning | Confidence |
+|---|---|---|
+| 0-3 | `FF FF 42 47` | Seen |
+| 4-5 | `01 00` | Seen, meaning unknown |
+| 6 | Type. `03` = file block, reply has the top bit set | Seen |
+| 7 | `F3` | Seen, meaning unknown |
+| 8-9 | Length of data plus 2 | Matches all 71 blocks |
+| 10-13 | Position in the file, in steps of 2048 | Matches all 71 blocks |
+| 14-15 | Number of blocks | Matches all 71 blocks |
+| 16-17 | Block number, from 1 | Matches all 71 blocks |
+| 18-19 | Inverted 16-bit sum of bytes 0-17 | Matches all 71 blocks |
+
+Block body: up to 2048 bytes of file, then a 2-byte check. The check is the inverted 16-bit sum of the data with the carry added back. It matches all 71 blocks.
+The body is split into pieces of up to 242 bytes. Each piece starts with a 2-byte running total of body bytes sent so far.
+
+The file was 144677 bytes and starts with `PCBL`. It holds many smaller `PCBL` parts, probably digits and the background. (Guess)
+The layout and compression inside `PCBL` are not decoded, so FS1 X cannot build a valid file yet.
 
 ## Realtek information block (`d0ff`)
 
