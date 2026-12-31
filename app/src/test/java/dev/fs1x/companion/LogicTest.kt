@@ -245,6 +245,66 @@ class LogicTest {
         assertFalse(Weather.fresh(0, now)); assertFalse(Weather.fresh(now + 60_000, now))
     }
 
+    @Test fun yearlyCountdownsComeRoundAgain() {
+        fun day(y: Int, m: Int, d: Int) = java.time.LocalDate.of(y, m, d).toEpochDay()
+        val today = day(2026, 12, 31)
+        assertEquals(day(2027, 3, 5), Event(1, "Birthday", day(2008, 3, 5), true).next(today)); assertEquals(today, Event(1, "x", day(2000, 12, 31), true).next(today))
+        assertEquals(day(2027, 2, 28), Event(1, "Leap", day(2008, 2, 29), true).next(today)); assertEquals(day(2025, 1, 1), Event(1, "Once", day(2025, 1, 1)).next(today))
+        assertEquals("Today", away(0)); assertEquals("3 days ago", away(-3)); assertEquals(3, streak(setOf(9, 8, 7, 5), 10)); assertEquals(0, streak(setOf(5), 10))
+    }
+
+    @Test fun intervalsHaveNoRestAtTheEnd() {
+        assertEquals(Beat(1, true, 20), beat(0, 20, 10, 2)); assertEquals(Beat(1, false, 10), beat(20, 20, 10, 2)); assertEquals(Beat(2, true, 1), beat(49, 20, 10, 2)); assertNull(beat(50, 20, 10, 2)); assertEquals(Beat(2, true, 5), beat(5, 5, 0, 3))
+    }
+
+    @Test fun unitsAndWinds() {
+        fun u(kind: String, n: String) = Units.ALL.getValue(kind).first { it.name == n }
+        assertEquals(212.0, Units.turn(100.0, u("Heat", "°C"), u("Heat", "°F")), 1e-9); assertEquals(-40.0, Units.turn(-40.0, u("Heat", "°F"), u("Heat", "°C")), 1e-9); assertEquals(273.15, Units.turn(32.0, u("Heat", "°F"), u("Heat", "K")), 1e-9)
+        assertEquals("5280", Units.show(Units.turn(1.0, u("Length", "mile"), u("Length", "foot")))); assertEquals("North", wind(359f)); assertEquals("North", wind(-10f)); assertEquals("West", wind(270f))
+    }
+
+    @Test fun newSpokenCommands() {
+        assertEquals(Quick.AddTo("shopping", "milk and eggs"), Quick.parse("Add milk and eggs to my shopping list")); assertEquals(Quick.AddTo("to do", "call the bank"), Quick.parse("add call the bank to to do")); assertEquals(Quick.AddTo("Trip", "tent"), Quick.parse("add tent to the Trip list"))
+        assertNull(Quick.parse("add salt to the soup")); assertEquals(Quick.ReadList("shopping"), Quick.parse("What's on my shopping list?")); assertEquals(Quick.Until("birthday"), Quick.parse("how many days until my birthday?")); assertEquals(Quick.Open("calculator"), Quick.parse("open calculator"))
+        assertEquals(Quick.Coin, Quick.parse("flip a coin")); assertEquals(Quick.Dice, Quick.parse("Roll a dice")); assertEquals(Quick.Outside, Quick.parse("What's the weather today?")); assertNull(Quick.parse("what's the weather in Delhi"))
+        assertEquals(Quick.Say("5 km = 3.106856 mile"), Quick.parse("5 km to miles")); assertEquals(Quick.Say("100 °F = 37.77778 °C"), Quick.parse("what is 100 f in celsius?")); assertNull(Quick.parse("5 km to kg")); assertNull(Quick.parse("2 friends to dinner"))
+        assertEquals(Quick.Say("15% × 240 = 36"), Quick.parse("what is 15% of 240?")); assertEquals(Quick.Say("12 × 8 = 96"), Quick.parse("12 x 8")); assertNull(Quick.parse("2026-12-31")); assertNull(Quick.parse("24/7")); assertNull(Quick.parse("42")); assertNull(Quick.parse("0484-2345678"))
+    }
+
+    @Test fun quietHoursCrossMidnight() {
+        assertTrue(within(23 * 60, 1320, 420)); assertTrue(within(0, 1320, 420)); assertFalse(within(420, 1320, 420)); assertFalse(within(720, 1320, 420)); assertTrue(within(600, 540, 660)); assertFalse(within(660, 540, 660)); assertFalse(within(5, 60, 60))
+        val now = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 31, 7, 30, 0); set(Calendar.MILLISECOND, 0) }
+        assertEquals(now.timeInMillis + 60_000, nextAt(451, now)); assertEquals(1, Calendar.getInstance().apply { timeInMillis = nextAt(450, now) }.get(Calendar.DAY_OF_MONTH))
+    }
+
+    @Test fun morningSaysOnlyWhatIsKnown() {
+        assertEquals("Nothing planned.", Morning.text(null, emptyList(), emptyList(), 0))
+        assertEquals("28° clear. 9:00 AM Maths, 5:00 PM Gym. Exam: tomorrow. 1 thing on your lists.", Morning.text("28° clear", listOf("9:00 AM Maths", "5:00 PM Gym"), listOf("Exam: tomorrow"), 1))
+    }
+
+    @Test fun batteryLeftNeedsEnoughReadings() {
+        fun l(h: Int, p: Int) = Level(h * 3_600_000L, p)
+        assertNull(Power.hoursLeft(emptyList())); assertNull(Power.hoursLeft(listOf(l(0, 90), l(20, 87)))); assertNull(Power.hoursLeft(listOf(l(0, 90), l(2, 80))))
+        assertEquals(80.0, Power.hoursLeft(listOf(l(0, 20), l(1, 100), l(11, 90), l(21, 80)))!!, 1e-9); assertEquals("3 days", Power.text(80.0)); assertEquals("1 hour", Power.text(.4))
+        assertTrue(Finder.has("Buy Milk and eggs", Finder.words(" milk  buy "))); assertFalse(Finder.has("Buy milk", Finder.words("milk tea")))
+    }
+
+    @Test fun forecastKeepsWhatIsMissingMissing() {
+        val p = Place("Kochi", 9.93, 76.27)
+        val raw = """{"current":{"time":"2026-12-31T14:15","temperature_2m":29.6,"weather_code":61,"wind_speed_10m":null},
+            "hourly":{"time":["2026-12-31T13:00","2026-12-31T14:00","2026-12-31T15:00"],"temperature_2m":[30,29.4,28],"weather_code":[1,61,3],"precipitation_probability":[5,20,70]},
+            "daily":{"time":["2026-12-31","2027-01-01"],"weather_code":[61,0],"temperature_2m_max":[31.2,30],"temperature_2m_min":[24,null],"precipitation_probability_max":[70,null],"sunrise":["2026-12-31T06:40"],"sunset":["2026-12-31T18:15"]}}"""
+        val s = Weather.read(raw, p)
+        assertEquals("30°", s.temp); assertEquals("Rain in Kochi. High 31°, low 24°, rain chance 70%", s.words); assertNull(s.wind); assertNull(s.feels)
+        assertEquals(listOf("14:00", "15:00"), s.hours.map { it.at }); assertEquals("15:00", Weather.rainAt(s)!!.at); assertEquals("a day without its low is left out", 1, s.days.size); assertEquals("06:40", s.days[0].rise)
+        assertThrows(Exception::class.java) { Weather.read("{}", p) }
+    }
+
+    @Test fun citiesAreKnownByOldAndNewNames() {
+        assertEquals("Kochi", Cities.find(" cochin ")!!.name); assertEquals("Bengaluru", Cities.find("Bangalore, India")!!.name); assertNull(Cities.find("Atlantis"))
+        assertEquals(Cities.ALL.size, Cities.ALL.map { it.name.lowercase() }.toSet().size); assertTrue(Cities.ALL.all { it.lat in -90.0..90.0 && it.lon in -180.0..180.0 }); assertTrue(Cities.like("Ko").any { it.name == "Kollam" })
+    }
+
     @Test fun dailyRemindersMoveToTheNextDayToCome() {
         val r = Reminder(1, "x", afternoon.timeInMillis, true); val c = Calendar.getInstance().apply { timeInMillis = r.next(afternoon.timeInMillis) }
         assertEquals(31, c.get(Calendar.DAY_OF_MONTH)); assertEquals(15, c.get(Calendar.HOUR_OF_DAY))

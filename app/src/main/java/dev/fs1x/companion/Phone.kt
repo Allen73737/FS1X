@@ -36,6 +36,7 @@ object Wrist {
 
 object Alarms {
     const val FOCUS_ID = 1
+    const val MORNING_ID = 2
     private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, AlarmReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     fun set(c: Context, r: Reminder) = at(c, r.id, r.at)
@@ -49,6 +50,11 @@ object Alarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getIntExtra("id", 0)
+        if (id == Alarms.MORNING_ID) {
+            Morning.set(c); if (!Store.morningOn) return
+            val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Morning.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }
+            return
+        }
         if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
@@ -63,6 +69,7 @@ class BootReceiver : BroadcastReceiver() {
         if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
         Store.reminders.toList().forEach { Alarms.set(c, it) }
         if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
+        Morning.set(c)
     }
 }
 
@@ -126,7 +133,8 @@ class MessageListener : NotificationListenerService() {
                 val short = if (!MessageRules.long(text)) text else if (!Store.summariesOn || !Ai.ready()) null else try {
                     Ai.ask(this@MessageListener, "Shorten a phone message for a smartwatch. Reply with at most 18 plain words. Keep names, times, places and any request. Do not add anything. ${Ai.DATA_RULE}", listOf(Msg(true, "Message:\n$text"))).take(240)
                 } catch (e: AiError) { null }
-                if (Store.direct) {
+                val hush = Store.hushed()
+                if (Store.direct && !hush) {
                     val say = short ?: text
                     if (shown[n.key] != say.hashCode()) { shown[n.key] = say.hashCode(); WatchLink.notify(this@MessageListener, who.ifEmpty { label }, say) }
                 }
@@ -134,7 +142,7 @@ class MessageListener : NotificationListenerService() {
                 val old = Store.summaries.firstOrNull()
                 if (old?.who == who && old.text == short) return@launch
                 Store.addSummary(Summary(label, who, short, System.currentTimeMillis()))
-                if (Store.toWrist && !Store.direct && MessageRules.long(text)) Wrist.send(this@MessageListener, who.ifEmpty { label }, short, n.key.hashCode())
+                if (Store.toWrist && !Store.direct && !hush && MessageRules.long(text)) Wrist.send(this@MessageListener, who.ifEmpty { label }, short, n.key.hashCode())
             }
         }
     }
@@ -154,6 +162,15 @@ sealed class Quick {
     data object Light : Quick()
     data object Battery : Quick()
     data object Steps : Quick()
+    data object Coin : Quick()
+    data object Dice : Quick()
+    data object Outside : Quick()
+    data class AddTo(val list: String, val text: String) : Quick()
+    data class ReadList(val list: String) : Quick()
+    data class Until(val name: String) : Quick()
+    data class Open(val name: String) : Quick()
+    /** An answer that was worked out here, such as a sum. */
+    data class Say(val text: String) : Quick()
 
     companion object {
         fun parse(input: String, now: Calendar = Calendar.getInstance()): Quick? {
@@ -164,6 +181,14 @@ sealed class Quick {
             if (Regex("(?:turn (?:on|off) the |turn the )?(?:torch|flashlight)(?: on| off)?").matches(plain)) return Light
             if (Regex("(?:(?:what is|what's|what’s|how is) )?(?:my )?watch battery").matches(plain)) return Battery
             if (Regex("(?:how many steps(?: today| have i (?:done|taken|walked)(?: today)?)?|my steps(?: today)?)").matches(plain)) return Steps
+            if (Regex("(?:flip|toss) a coin").matches(plain)) return Coin
+            if (Regex("roll (?:a |the )?(?:dice|die)").matches(plain)) return Dice
+            if (Regex("(?:(?:what is|what's|what’s|how is|how's|show me) )?(?:the |today's |today’s )?weather(?: like)?(?: today| now)?|will it rain(?: today)?").matches(plain)) return Outside
+            Regex("^add (.{1,200}?) to (?:my |the )?(?:(to[- ]?do|shopping)(?: list)?|(.{1,20}?) list)$", RegexOption.IGNORE_CASE).find(s)?.let { return AddTo(it.groupValues[2].ifEmpty { it.groupValues[3] }, it.groupValues[1]) }
+            Regex("(?:what is|what's|what’s|read) (?:on )?(?:my |the )?(.{1,20}?) list").matchEntire(plain)?.let { return ReadList(it.groupValues[1]) }
+            Regex("how (?:many days|long)(?: is it| are left)? (?:until|till|to) (?:my |the )?(.{2,40})").matchEntire(plain)?.let { return Until(it.groupValues[1]) }
+            Regex("^open (?:my |the )?(.{2,20})$", RegexOption.IGNORE_CASE).find(s)?.let { return Open(it.groupValues[1]) }
+            answer(plain)?.let { return Say(it) }
             Regex("start (?:a |my |an? evening |a morning )?(?:new )?(walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matchEntire(plain)?.let { return Train(it.groupValues[1].replaceFirstChar(Char::uppercase)) }
             if (Regex("(?:finish|stop|end) (?:my |the )?(?:workout|walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matches(plain)) return EndTraining
             Regex("^log (?:a |one |my )?(.{2,24})$", RegexOption.IGNORE_CASE).find(s)?.let { return Log(it.groupValues[1]) }
@@ -187,6 +212,19 @@ sealed class Quick {
                 return Remind(what, t.timeInMillis)
             }
             return null
+        }
+        /** Conversions such as "5 km to miles" and sums such as "15% of 240". Null for anything else. */
+        private fun answer(plain: String): String? {
+            val asked = Regex("^(?:what is|what's|what’s|how much is|convert|calculate|work out) "); val q = plain.replace(asked, "").trim()
+            Regex("(-?\\d+(?:\\.\\d+)?) ?(.+?) (?:to|in|into) (.+)").matchEntire(q)?.let { m ->
+                val (n, a, b) = m.destructured; val x = Units.named(a); val y = Units.named(b)
+                if (x != null && y != null && x.first == y.first) return "$n ${x.second.name} = ${Units.show(Units.turn(n.toDouble(), x.second, y.second))} ${y.second.name}"
+            }
+            val sum = q.replace("% of ", "% × ").replace(" plus ", " + ").replace(" minus ", " - ").replace(" times ", " × ").replace(" x ", " × ").replace(" divided by ", " ÷ ")
+            // A date or a phone number also has dashes, so those need to be asked for or spaced out.
+            if (!Regex("[\\d.+\\-−×÷*/()% ]*\\d[\\d.+\\-−×÷*/()% ]*").matches(sum) || !Regex("\\d.*[+\\-−×÷*/].*\\d").containsMatchIn(sum)) return null
+            if (!asked.containsMatchIn(plain) && !Regex("[+×÷*]| [-−/] ").containsMatchIn(sum)) return null
+            return Sum.of(sum)?.let { "$sum = ${Sum.show(it)}" }
         }
     }
 }

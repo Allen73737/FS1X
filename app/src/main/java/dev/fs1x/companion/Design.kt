@@ -83,6 +83,8 @@ private val PATHS = mapOf(
     "spark" to "M12 3c1 6 3 8 9 9 -6 1 -8 3 -9 9 -1 -6 -3 -8 -9 -9 6 -1 8 -3 9 -9z",
     "heart" to "M12 20S4 15 4 9a4 4 0 0 1 8 -1 4 4 0 0 1 8 1c0 6 -8 11 -8 11z",
     "cloud" to "M7 18a4 4 0 0 1 -.5 -8A6 6 0 0 1 18 9.5a4.3 4.3 0 0 1 -.5 8.5z",
+    "rain" to "M7 15a4 4 0 0 1 -.5 -8A6 6 0 0 1 18 6.5a4.3 4.3 0 0 1 -.5 8.5zM8 18l-1 3M12 18l-1 3M16 18l-1 3",
+    "snow" to "M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 4.5L12 7l2.5 -2.5M9.5 19.5L12 17l2.5 2.5",
     "note" to "M9 18V6l10 -2v12M9 18a2.5 2.5 0 1 1 -5 0 2.5 2.5 0 0 1 5 0zM19 16a2.5 2.5 0 1 1 -5 0 2.5 2.5 0 0 1 5 0z",
     "time" to "M12 8v5l3 2M12 21a8 8 0 1 0 0 -16 8 8 0 0 0 0 16zM9 2h6",
     "cal" to "M5 5h14v15H5zM5 10h14M9 3v4M15 3v4",
@@ -108,11 +110,19 @@ private val PATHS = mapOf(
     "eye" to "M2 12c4 -8 16 -8 20 0 -4 8 -16 8 -20 0zM12 15a3 3 0 1 0 0 -6 3 3 0 0 0 0 6z",
     "plus" to "M12 5v14M5 12h14",
     "lock" to "M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3",
+    "check" to "M4 6l2 2 3 -3M4 14l2 2 3 -3M12 7h8M12 15h8",
+    "flag" to "M6 21V4M6 5h11l-3 4 3 4H6",
+    "book" to "M5 4h6a2 2 0 0 1 1 1 2 2 0 0 1 1 -1h6v14h-6a2 2 0 0 0 -1 1 2 2 0 0 0 -1 -1H5zM12 5v14",
+    "compass" to "M12 21a9 9 0 1 0 0 -18 9 9 0 0 0 0 18zM15.5 8.5l-2 5 -5 2 2 -5z",
+    "swap" to "M4 8h14l-4 -4M20 16H6l4 4",
+    "dice" to "M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01",
+    "search" to "M11 18a7 7 0 1 0 0 -14 7 7 0 0 0 0 14zM16 16l4 4",
     "pen" to "M5 4h14v16H5zM8 9h8M8 13h8M8 17h4",
 )
+fun outline(name: String): Path = PathParser().parsePathString(PATHS.getValue(name)).toPath()
 private val drawn = HashMap<String, Path>()
 @Composable fun Glyph(name: String, label: String? = null, size: Dp = 26.dp, tint: Color = LocalContentColor.current) {
-    val path = remember(name) { drawn.getOrPut(name) { PathParser().parsePathString(PATHS.getValue(name)).toPath() } }
+    val path = remember(name) { drawn.getOrPut(name) { outline(name) } }
     Canvas(Modifier.size(size).then(if (label != null) Modifier.semantics { contentDescription = label; role = Role.Image } else Modifier)) {
         scale(this.size.width / 24f, this.size.height / 24f, Offset.Zero) { drawPath(path, tint, style = Stroke(1.7f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
     }

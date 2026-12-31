@@ -44,7 +44,16 @@ class MainActivity : ComponentActivity() {
         super.onCreate(b)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         voice = TextToSpeech(applicationContext) { voiceReady = it == TextToSpeech.SUCCESS }
+        if (b == null) take(intent)
+        Route.shortcuts(this)
         setContent { Look { Shell() } }
+    }
+    override fun onNewIntent(i: Intent) { super.onNewIntent(i); take(i) }
+    /** Text shared from another app, or the part of FS1 X a shortcut opens. */
+    private fun take(i: Intent?) {
+        if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
+        i.getStringExtra("open")?.let { Route.app = it }
     }
     fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
     override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.disconnect(); super.onDestroy() }
@@ -64,8 +73,11 @@ private const val SETTINGS = 5
     val screen = if (settings) SETTINGS else tab; val kept = rememberSaveableStateHolder()
     // The light opens once when the app starts.
     var woke by rememberSaveable { mutableStateOf(false) }; LaunchedEffect(Unit) { woke = true }
+    // Decided once, so the first battery reading doesn't close the welcome half way.
+    var greet by rememberSaveable { mutableStateOf(!Store.welcomed) }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val working = Chat.busy || WatchLink.state == Link.Connecting || WatchLink.faceSent != null
+    LaunchedEffect(Route.app) { when (Route.app) { "" -> {}; "Assistant" -> { settings = false; tab = 2; Route.app = "" }; "Messages" -> { settings = false; tab = 1; Route.app = "" }; else -> { settings = false; tab = 3 } } }
     BackHandler(settings || tab != 0) { if (settings) settings = false else tab = 0 }
     Box(Modifier.fillMaxSize().background(Night)) {
         LivingLight(
@@ -84,6 +96,8 @@ private const val SETTINGS = 5
         AnimatedVisibility(!typing, Modifier.align(Alignment.BottomCenter), slideInVertically(spring(.7f, 300f)) { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
             Dock(if (settings) -1 else tab) { tab = it; settings = false }
         }
+        if (greet) Welcome { Store.welcome(); greet = false }
+        if (Route.shared.isNotEmpty()) SharedText()
     }
 }
 

@@ -72,7 +72,7 @@ object Torch {
 
     CompositionLocalProvider(LocalCascade provides cascade) {
         Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 18.dp).padding(top = 14.dp).navigationBarsPadding().padding(bottom = 150.dp), Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) { Text("FS1 X", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Round("set", "Settings", settings) }
+            Row(verticalAlignment = Alignment.CenterVertically) { Text("FS1 X", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Round("search", "Search") { Route.app = "Search" }; Spacer(Modifier.width(8.dp)); Round("set", "Settings", settings) }
             // The light flows in the space under the time. The clock drifts slower than the cards and fades as they rise over it.
             Box(Modifier.fillMaxWidth().height(410.dp).padding(top = 18.dp).graphicsLayer { translationY = scroll.value * .45f; alpha = 1f - (scroll.value / 700f).coerceIn(0f, 1f); val s = 1f - (scroll.value / 3200f).coerceIn(0f, .18f); scaleX = s; scaleY = s }, Alignment.TopCenter) { Clock() }
 
@@ -82,6 +82,7 @@ object Torch {
                     Column(Modifier.weight(1f).padding(start = 18.dp), Arrangement.spacedBy(2.dp)) {
                         Text(WatchLink.status, style = MaterialTheme.typography.titleLarge)
                         Small(if (Store.batteryAt > 0) "Battery read ${dayClock(Store.batteryAt)}" else "Battery not read yet")
+                        Power.hoursLeft(Store.levels)?.let { Small("About ${Power.text(it)} left, going by your readings", Cream) }
                     }
                 }
                 Wrap { when (WatchLink.state) {
@@ -125,11 +126,14 @@ object Torch {
             if (r != null) Small("Heart, oxygen and sleep haven’t been compared with the watch’s own screen yet. Don’t rely on them for your health.")
 
             Tile {
-                if (Store.weatherNow.first.isNotEmpty() && !editCity) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Big(Store.weather.first) }; Glyph("cloud", size = 44.dp, tint = Aqua) }; Small(Store.weather.second); Small("Read at ${clock(Store.weatherAt)}"); Quiet("Change city") { editCity = true } }
+                if (Store.weatherNow.first.isNotEmpty() && !editCity) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Big(Store.weather.first) }; Glyph(Store.sky?.let { Weather.icon(it.code) } ?: "cloud", size = 44.dp, tint = Aqua) }; Small(Store.weather.second); Small("Read at ${clock(Store.weatherAt)}"); Wrap { Go("Forecast") { Route.app = "Weather" }; Quiet("Change city") { editCity = true } } }
                 else if (Store.city.isNotEmpty() && !editCity) { Head("Weather"); Small(if (loading) "Loading the weather for ${Store.city}…" else "Couldn’t update the weather for ${Store.city}."); Wrap { Go("Try again", !loading) { weather(Store.city) }; Quiet("Change city") { editCity = true } } }
                 else { Head("Weather"); Input(city, "Your city") { city = it }; Small("Only the city is sent, to Open-Meteo."); Go(if (loading) "Loading…" else "Show weather", !loading) { weather(city) } }
             }
             if (events.isNotEmpty() || Store.reminders.isNotEmpty()) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }
+            val today = Store.day(); val soon = Store.events.map { it to it.next(today) - today }.filter { it.second in 0..30 }.sortedBy { it.second }.take(3); val open = Store.tasks.filter { !it.done }
+            if (soon.isNotEmpty()) Tile(onClick = { Route.app = "Countdowns" }) { Head("Countdowns"); soon.forEach { (e, n) -> Row { Text(e.name, Modifier.weight(1f)); Text(away(n), color = Cream) } } }
+            if (open.isNotEmpty()) Tile(onClick = { Route.app = "Lists" }) { Head(if (open.size == 1) "One thing to do" else "${open.size} things to do"); open.take(4).forEach { Text(it.text) } }
             if (!Ai.ready()) Tile(onClick = settings) { Head("Set up AI"); Small("Add your own key to use summaries, the assistant, translation and AI faces.") }
             if (!Store.summariesOn) Tile(onClick = { go(1) }) { Head("Set up message summaries"); Small("Choose which apps FS1 X may read.") }
         }

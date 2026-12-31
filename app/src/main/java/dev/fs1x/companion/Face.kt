@@ -39,7 +39,7 @@ data class Face(
             "Lagoon" to listOf("#5fd4e0", "#ffe9d6", "#ff7e6b"), "Rose" to listOf("#ffb3c7", "#fff0ee", "#c93a5e"), "Glacier" to listOf("#4f8dff", "#e8f8ff", "#7fe0ff"),
             "Meadow" to listOf("#d8f06a", "#f6ffe0", "#23a36b"), "Pearl" to listOf("#8f979b", "#ffffff", "#c9ced1"), "Ember" to listOf("#ff5a36", "#ffd1a1", "#8c1f3d"),
             "Mint" to listOf("#8ef0d0", "#f1fffb", "#2a8f9e"), "Dusk" to listOf("#f59ab5", "#ffd9a8", "#4d6fd6"), "Citrus" to listOf("#ffe14d", "#fffbe0", "#ff8a3c"), "Ocean" to listOf("#1fb6c9", "#c8fff4", "#2457c5"))
-        val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel", "Aurora", "Galaxy", "Knot", "Veil")
+        val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel", "Aurora", "Galaxy", "Knot", "Veil", "Ripple", "Atom", "Heart", "Flame")
         val CLOCKS = listOf("Digital", "Stack", "Split", "Analog", "Words")
         val FONTS = listOf("Clean", "Serif", "Mono", "Round", "Wide") // bundled with the app
         private val MORE_FONTS = listOf("Classic", "Couture", "Soft", "Elegant", "Grotesk", "Modern", "Art", "Tall", "Poster", "Block", "Tech", "Space", "Motor", "Dots", "Neon", "Hand")
@@ -85,7 +85,11 @@ data class Face(
             f("Knot").copy(shape = "Knot", ly = 50f, cs = 84f, cy = 50f, w = emptyList()),
             f("Galaxy", "Dusk").copy(shape = "Galaxy", ly = 50f, lines = 33, cs = 96f, weight = 400, cy = 24f, w = listOf(w("date", 50, 90, 22))),
             f("Aurora", "Mint").copy(shape = "Aurora", ly = 50f, lines = 36, speed = 1.2f, cy = 76f, w = listOf(w("date", 50, 91, 22))),
-            f("Veil", "Rose").copy(shape = "Veil", ly = 62f, lines = 34, font = "Serif", cy = 26f, w = listOf(w("date", 50, 43, 24)))
+            f("Veil", "Rose").copy(shape = "Veil", ly = 62f, lines = 34, font = "Serif", cy = 26f, w = listOf(w("date", 50, 43, 24))),
+            f("Pond", "Ocean").copy(shape = "Ripple", ly = 66f, lines = 26, cy = 22f, w = listOf(w("date", 50, 38, 23))),
+            f("Atom", "Glacier").copy(shape = "Atom", ly = 63f, size = .88f, lines = 24, cy = 20f, cs = 118f, w = emptyList()),
+            f("Heartbeat", "Rose").copy(shape = "Heart", ly = 64f, size = .86f, lines = 24, cy = 18f, cs = 112f, w = emptyList()),
+            f("Flame", "Ember").copy(shape = "Flame", ly = 56f, lines = 30, speed = 1.2f, cy = 19f, cs = 116f, w = emptyList())
         ) }
         val PRESETS: List<Face> by lazy { MOVING + listOf(
             f("Ribbon"),
@@ -172,6 +176,13 @@ object FaceArt {
             "Aurora" -> { x = u * 470 - 30 + (sin(s * 3 + u * 5 + t * .5f) * 34 + sin(s * 7 - t * .35f + u * 11) * 12) * a; y = 40 + s * (300 + 90 * sin(u * 9 + t * .4f)) * z + 20 * sin(u * 6 + t * .3f) }
             "Galaxy" -> { val b = (i % 3) * full / 3 + u * 1.5f + s * 4.4f * a + t * .22f; val d = (10 + s.pow(.8f) * 225) * z; x = 205 + cos(b) * d; y = 251 + sin(b) * d * .8f }
             "Knot" -> { val d = (118 + (26 + u * 46) * cos(r * 3 + t * .5f + u * 1.2f) * a) * z; val b = r * 2 + t * .12f; x = 205 + cos(b) * d; y = 251 + sin(b) * d }
+            "Ripple" -> { val d = (16 + u * 200) * z + sin(u * 15 - t * 1.3f) * 9 * a; x = 205 + cos(r) * d; y = 251 + sin(r) * d * .5f + sin(u * 9 - t * 1.3f) * 8 * a }
+            "Atom" -> {
+                val b = (i % 3) * PI.toFloat() / 3 + t * .16f; val px = cos(r) * (176 + (u - .5f) * 34 * a) * z; val py = sin(r) * (56 + (u - .5f) * 60 * a * sin(t * .5f + (i % 3) * 2.1f)) * z
+                x = 205 + px * cos(b) - py * sin(b); y = 251 + px * sin(b) + py * cos(b)
+            }
+            "Heart" -> { val d = (3.2f + u * 8.6f) * z * (1 + .07f * a * sin(t * 1.7f - u * 2.4f)); x = 205 + 16 * sin(r).pow(3) * d; y = 251 - (13 * cos(r) - 5 * cos(2 * r) - 2 * cos(3 * r) - cos(4 * r)) * d }
+            "Flame" -> { x = 205 + (u - .5f) * 210 * sin(PI.toFloat() * (.2f + .8f * s)) * z + sin(s * 6 - t * 1.5f + u * 3) * 34 * s * a; y = 440 - s * (120 + 185 * sin(u * PI.toFloat())) * z }
             "Veil" -> { x = s * 450 - 20; y = 251 + (sin(s * 4.2f + t * .45f) * 70 + (u - .5f) * 250 * sin(s * PI.toFloat()) * sin(s * 3.3f - t * .3f + u * 2.2f) + sin(s * 9 + t * .6f + u * 5) * 8) * a }
             else -> {
                 val d = when (shape) {
@@ -354,12 +365,14 @@ object FaceArt {
      */
     private fun frames(room: Int, bg: Int, scene: (Float) -> Bitmap): List<FaceFile.Pic> {
         for (tall in 1..2) {
-            var n = FaceFile.MOST_FRAMES
-            while (n >= 8) {
+            var n = FaceFile.MOST_FRAMES; var tooMany = n + 1; var best: List<FaceFile.Pic>? = null
+            while (n >= 8 && n < tooMany) {
                 val made = List(n) { soft(scene(4.2f + (n - 1) * .125f * (1 - cos(PI.toFloat() * it / (n - 1)))), tall, bg) }
-                val size = FaceFile.weight(made); if (size <= room) return made
-                n = min(n - 1, (n.toLong() * room / size).toInt())
+                val size = FaceFile.weight(made)
+                if (size <= room) { best = made; n++; continue }
+                tooMany = n; n = min(n - 1, (n.toLong() * room / size).toInt()); if (best != null) break
             }
+            if (best != null) return best
         }
         throw IllegalArgumentException("The light is too big to move")
     }

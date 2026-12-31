@@ -18,6 +18,19 @@ data class Habit(val id: Long, val name: String, val goal: Int, val day: Long, v
 }
 /** [steps] at the start while it runs, and steps taken once it is saved. Null when the watch wasn't read. */
 data class Workout(val kind: String, val since: Long, val seconds: Int = 0, val steps: Int? = null)
+/** One thing on a list. */
+data class Task(val id: Long, val list: String, val text: String, val done: Boolean = false)
+/** A day to look forward to, counted from 1970. A [yearly] one starts again after it has passed. */
+data class Event(val id: Long, val name: String, val day: Long, val yearly: Boolean = false) {
+    /** The date it falls on next, or its own date when it happens once. A 29 February counts as the 28th in short years. */
+    fun next(today: Long): Long {
+        if (!yearly || day >= today) return day
+        val d = java.time.LocalDate.ofEpochDay(day); val t = java.time.LocalDate.ofEpochDay(today); val same = d.withYear(t.year)
+        return (if (same.toEpochDay() >= today) same else d.withYear(t.year + 1)).toEpochDay()
+    }
+}
+/** One line about a day, with a mood from 1 to 5. */
+data class Entry(val day: Long, val mood: Int, val text: String)
 data class Summary(val app: String, val who: String, val text: String, val at: Long)
 
 /** Everything FS1 X remembers. It stays on this phone and is left out of backups. */
@@ -33,6 +46,9 @@ object Store {
     val workouts = mutableStateListOf<Workout>()
     val minis = mutableStateListOf<MiniApp>()
     val zones = mutableStateListOf<String>()
+    val tasks = mutableStateListOf<Task>()
+    val events = mutableStateListOf<Event>()
+    val journal = mutableStateListOf<Entry>()
     /** The workout running now. It carries on if the app is closed. */
     var workout by mutableStateOf<Workout?>(null); private set
     var apps by mutableStateOf(setOf<String>()); private set
@@ -49,6 +65,17 @@ object Store {
     /** Steps by day (yyyy-MM-dd), only as read from the watch. */
     var days by mutableStateOf(mapOf<String, Int>()); private set
     var goal by mutableIntStateOf(8000); private set
+    /** Watch battery readings, oldest first. */
+    var levels by mutableStateOf(listOf<Level>()); private set
+    var morningOn by mutableStateOf(false); private set
+    /** Times of day are minutes after midnight. */
+    var morningAt by mutableIntStateOf(7 * 60 + 30); private set
+    var quietOn by mutableStateOf(false); private set
+    var quietFrom by mutableIntStateOf(22 * 60); private set
+    var quietTo by mutableIntStateOf(7 * 60); private set
+    private var seen by mutableStateOf(false)
+    /** The welcome is only for a phone that has nothing of FS1 X on it yet. */
+    val welcomed get() = seen || batteryAt > 0 || notes.isNotEmpty() || keys.isNotEmpty()
     var useNotes by mutableStateOf(false); private set
     var useCalendar by mutableStateOf(false); private set
     var spoken by mutableStateOf(false); private set
@@ -56,6 +83,8 @@ object Store {
     var weather by mutableStateOf("" to ""); private set
     var weatherAt by mutableStateOf(0L); private set
     var place: Place? = null; private set
+    /** The last whole forecast. Check [weatherNow] before showing it. */
+    var sky by mutableStateOf<Sky?>(null); private set
     /** Empty when the last weather is too old to pass off as the weather now. */
     val weatherNow get() = if (Weather.fresh(weatherAt, System.currentTimeMillis())) weather else "" to ""
     var focusEnds by mutableLongStateOf(0L); private set
@@ -70,6 +99,9 @@ object Store {
         habits.fill("habits") { Habit(it.getLong("id"), it.getString("name"), it.getInt("goal").coerceIn(1, 30), it.getLong("day"), it.getInt("count"), it.getInt("streak")) }
         workouts.fill("workouts", ::workout); workout = try { p.getString("workout", null)?.let { workout(JSONObject(it)) } } catch (e: Exception) { null }
         minis.fill("minis") { MiniApp.clean(it)!! }; zones.fill("zones") { it.getString("id") }
+        tasks.fill("tasks") { Task(it.getLong("id"), it.getString("list"), it.getString("text"), it.optBoolean("done")) }
+        events.fill("events") { Event(it.getLong("id"), it.getString("name"), it.getLong("day"), it.optBoolean("yearly")) }
+        journal.fill("journal") { Entry(it.getLong("day"), it.getInt("mood").coerceIn(1, 5), it.optString("text")) }
         summaries.fill("summaries") { Summary(it.getString("app"), it.getString("who"), it.getString("text"), it.getLong("at")) }
         faces.fill("faces") { Face.clean(it) }
         apps = p.getStringSet("apps", emptySet())!!.toSet()
@@ -77,6 +109,9 @@ object Store {
         battery = p.getInt("battery", -1).takeIf { it >= 0 }; batteryAt = p.getLong("batteryAt", 0)
         face = try { Face.clean(JSONObject(p.getString("face", "{}")!!)) } catch (e: Exception) { Face() }
         goal = p.getInt("goal", 8000)
+        levels = try { JSONArray(p.getString("levels", "[]")).let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { Level(it.getLong(0), it.getInt(1)) } } } } catch (e: Exception) { emptyList() }
+        morningOn = p.getBoolean("morningOn", false); morningAt = p.getInt("morningAt", 7 * 60 + 30); seen = p.getBoolean("seen", false)
+        quietOn = p.getBoolean("quietOn", false); quietFrom = p.getInt("quietFrom", 22 * 60); quietTo = p.getInt("quietTo", 7 * 60)
         days = try { JSONObject(p.getString("days", "{}")!!).let { j -> j.keys().asSequence().associateWith { j.getInt(it) } } } catch (e: Exception) { emptyMap() }
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
@@ -85,6 +120,7 @@ object Store {
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
         place = p.getString("place", "")!!.split("|").takeIf { it.size == 3 }?.let { l -> Place(l[2], l[0].toDoubleOrNull() ?: return@let null, l[1].toDoubleOrNull() ?: return@let null) }
+        sky = place?.let { x -> try { Weather.read(p.getString("forecast", "")!!, x) } catch (e: Exception) { null } }
         focusEnds = p.getLong("focusEnds", 0); focusSilenced = p.getBoolean("focusSilenced", false)
     }
     private fun <T> MutableList<T>.fill(key: String, make: (JSONObject) -> T) {
@@ -101,7 +137,18 @@ object Store {
     /** True once the watch has taken the test face, which unlocks sending designs. */
     var faceProved by mutableStateOf(false); private set
     fun proveFace() { faceProved = true; p.edit().putBoolean("faceProved", true).apply() }
-    fun setBattery(pc: Int, at: Long) { battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply(); HomeWidget.refresh(app) }
+    fun setBattery(pc: Int, at: Long) { battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply(); addLevel(Level(at, pc)); HomeWidget.refresh(app) }
+    /** Keeps a reading when it changed or an hour has passed, for two weeks. */
+    private fun addLevel(l: Level) {
+        val last = levels.lastOrNull(); if (last != null && last.percent == l.percent && l.at - last.at < 3_600_000) return
+        levels = (levels + l).filter { l.at - it.at < 14 * 86_400_000L }.takeLast(600)
+        p.edit().putString("levels", JSONArray(levels.map { JSONArray(listOf(it.at, it.percent)) }).toString()).apply()
+    }
+    fun morning(on: Boolean, at: Int = morningAt) { morningOn = on; morningAt = at; p.edit().putBoolean("morningOn", on).putInt("morningAt", at).apply(); Morning.set(app) }
+    fun quiet(on: Boolean, from: Int = quietFrom, to: Int = quietTo) { quietOn = on; quietFrom = from; quietTo = to; p.edit().putBoolean("quietOn", on).putInt("quietFrom", from).putInt("quietTo", to).apply() }
+    /** True while messages should not reach the wrist. */
+    fun hushed(): Boolean = quietOn && within(java.time.LocalTime.now().let { it.hour * 60 + it.minute }, quietFrom, quietTo)
+    fun welcome() { seen = true; flag("seen", true) }
     fun aim(n: Int) { goal = n.coerceIn(1000, 50_000); p.edit().putInt("goal", goal).apply() }
     /** Keeps the highest reading of a day, for the last 90 days with one. */
     fun addDay(day: String, steps: Int) { days = (days + (day to maxOf(steps, days[day] ?: 0))).toSortedMap().entries.toList().takeLast(90).associate { it.key to it.value }; p.edit().putString("days", JSONObject(days).toString()).apply(); HomeWidget.refresh(app) }
@@ -136,6 +183,18 @@ object Store {
     fun setMini(m: MiniApp) { val i = minis.indexOfFirst { it.id == m.id }; if (i >= 0) { minis[i] = m; saveMinis() } }
     fun removeMini(m: MiniApp) { minis.removeAll { it.id == m.id }; saveMinis() }
     private fun saveMinis() = put("minis", minis.map { it.json() })
+    /** Ids come from the clock, but never twice the same, so two things added at once stay apart. */
+    private fun fresh(used: List<Long>) = maxOf(System.currentTimeMillis(), (used.maxOrNull() ?: 0) + 1)
+    fun addTask(list: String, text: String) { if (text.isNotBlank()) { tasks.add(Task(fresh(tasks.map { it.id }), list, text.trim().take(200))); saveTasks() } }
+    fun tick(t: Task) { val i = tasks.indexOfFirst { it.id == t.id }; if (i >= 0) { tasks[i] = tasks[i].copy(done = !tasks[i].done); saveTasks() } }
+    fun removeTasks(which: (Task) -> Boolean) { tasks.removeAll(which); saveTasks() }
+    private fun saveTasks() = put("tasks", tasks.map { JSONObject().put("id", it.id).put("list", it.list).put("text", it.text).put("done", it.done) })
+    fun addEvent(name: String, day: Long, yearly: Boolean) { events.add(Event(fresh(events.map { it.id }), name.trim().take(40), day, yearly)); saveEvents() }
+    fun removeEvent(e: Event) { events.removeAll { it.id == e.id }; saveEvents() }
+    private fun saveEvents() = put("events", events.map { JSONObject().put("id", it.id).put("name", it.name).put("day", it.day).put("yearly", it.yearly) })
+    fun write(e: Entry) { journal.removeAll { it.day == e.day }; journal.add(e); journal.sortByDescending { it.day }; saveJournal() }
+    fun removeEntry(e: Entry) { journal.removeAll { it.day == e.day }; saveJournal() }
+    private fun saveJournal() = put("journal", journal.map { JSONObject().put("day", it.day).put("mood", it.mood).put("text", it.text) })
     fun zone(id: String) { if (!zones.remove(id)) zones.add(id); put("zones", zones.map { JSONObject().put("id", it) }) }
     fun toggleApp(pkg: String) { apps = if (pkg in apps) apps - pkg else apps + pkg; p.edit().putStringSet("apps", apps).apply() }
     private fun flag(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
@@ -146,11 +205,11 @@ object Store {
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v) }
     fun speakReplies(v: Boolean) { spoken = v; flag("spoken", v) }
     fun setWeather(c: String, w: Sky) {
-        city = c; weather = w.temp to w.words; weatherAt = System.currentTimeMillis(); place = w.place
-        p.edit().putString("city", c).putString("temp", w.temp).putString("sky", w.words).putLong("skyAt", weatherAt).putString("place", "${w.place.lat}|${w.place.lon}|${w.place.name}").apply()
+        city = c; weather = w.temp to w.words; weatherAt = System.currentTimeMillis(); place = w.place; sky = w
+        p.edit().putString("city", c).putString("temp", w.temp).putString("sky", w.words).putLong("skyAt", weatherAt).putString("place", "${w.place.lat}|${w.place.lon}|${w.place.name}").putString("forecast", w.raw).apply()
     }
     fun focus(ends: Long, silenced: Boolean) { focusEnds = ends; focusSilenced = silenced; p.edit().putLong("focusEnds", ends).putBoolean("focusSilenced", silenced).apply() }
-    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis"); private val OBJECTS = listOf("days", "face")
+    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal"); private val OLDER = listOf("minis", "tasks", "events", "journal"); private val OBJECTS = listOf("days", "face")
     /** Everything worth moving to another phone. Message summaries and AI keys are left out on purpose. */
     fun backup(): String = JSONObject().put("fs1x", 1).put("goal", goal).also { j ->
         LISTS.forEach { k -> j.put(k, JSONArray(p.getString(k, "[]"))) }; OBJECTS.forEach { k -> j.put(k, JSONObject(p.getString(k, "{}")!!)) }
@@ -159,11 +218,11 @@ object Store {
     fun restore(text: String): Boolean {
         val j = try { JSONObject(text) } catch (e: Exception) { return false }
         if (j.optInt("fs1x") != 1) return false
-        val lists = LISTS.associateWith { j.optJSONArray(it) ?: if (it == "minis") JSONArray() else return false }; val objects = OBJECTS.associateWith { j.optJSONObject(it) ?: return false }
+        val lists = LISTS.associateWith { j.optJSONArray(it) ?: if (it in OLDER) JSONArray() else return false }; val objects = OBJECTS.associateWith { j.optJSONObject(it) ?: return false }
         val old = backup(); val before = reminders.toList()
         fun write(l: Map<String, JSONArray>, o: Map<String, JSONObject>, g: Int) { p.edit().apply { l.forEach { (k, v) -> putString(k, v.toString()) }; o.forEach { (k, v) -> putString(k, v.toString()) }; putInt("goal", g.coerceIn(1000, 50_000)) }.apply(); read() }
         write(lists, objects, j.optInt("goal", 8000))
-        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length()
+        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length()
         if (!whole) { val o = JSONObject(old); write(LISTS.associateWith(o::getJSONArray), OBJECTS.associateWith(o::getJSONObject), o.getInt("goal")); return false }
         before.forEach { Alarms.cancel(app, it.id) }
         // A reminder whose time has passed is not rung late: a daily one moves on, the rest go.
@@ -172,6 +231,6 @@ object Store {
     }
     fun wipe() {
         reminders.toList().forEach { Alarms.cancel(app, it.id) }; Focus.stop(app)
-        p.edit().clear().apply(); Vault.clear(app); Chat.messages.clear(); read(); HomeWidget.refresh(app)
+        p.edit().clear().apply(); Vault.clear(app); Chat.messages.clear(); read(); Morning.set(app); HomeWidget.refresh(app)
     }
 }

@@ -26,9 +26,9 @@ object Chat {
         val q = input.trim().take(4000)
         if (q.isEmpty() || busy) return null
         messages.add(Msg(true, q))
-        if (image == null) Quick.parse(q)?.let { return reply(act(c, it), "FS1 X") }
+        if (image == null) Quick.parse(q)?.let { act(c, it) }?.let { return reply(it, "FS1 X") }
         val who = if (council && image == null) Provider.entries.filter { Ai.ready(it) } else listOf(Store.provider)
-        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, focus timers, workouts and habits work without one.", "FS1 X")
+        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, lists, sums, conversions, weather, timers, workouts and habits work without one.", "FS1 X")
         busy = true
         try {
             val history = messages.filter { it.from != "FS1 X" && it.from != "error" }.takeLast(if (council) 1 else 12)
@@ -38,7 +38,17 @@ object Chat {
         } finally { busy = false }
     }
     private fun reply(t: String, from: String): String { messages.add(Msg(false, t, from)); return t }
-    private fun act(c: Context, q: Quick): String = when (q) {
+    private fun list(said: String): String = when (val n = said.trim().lowercase()) { "to do", "to-do", "todo" -> "To do"; "shopping" -> "Shopping"; else -> Store.tasks.firstOrNull { it.list.equals(n, true) }?.list ?: n.replaceFirstChar(Char::uppercase) }
+    /** Does what was asked. Null when it isn't something FS1 X has, so the AI may answer instead. */
+    private fun act(c: Context, q: Quick): String? = when (q) {
+        Quick.Coin -> if ((0..1).random() == 0) "Heads." else "Tails."
+        Quick.Dice -> "You rolled ${(1..6).random()}."
+        is Quick.Say -> q.text
+        Quick.Outside -> if (Store.weatherNow.first.isEmpty()) "I don’t have recent weather. Open Weather in Apps to load it." else "${Store.weather.first}, ${Store.weather.second}." + (Store.sky?.let { s -> Weather.rainAt(s) }?.let { " Rain is likely around ${it.at}." } ?: "")
+        is Quick.AddTo -> { val l = list(q.list); Store.addTask(l, q.text); "Added to $l: ${q.text}." }
+        is Quick.ReadList -> { val l = list(q.list); if (Store.tasks.none { it.list == l }) null else Store.tasks.filter { it.list == l && !it.done }.let { if (it.isEmpty()) "Everything on $l is done." else "$l: " + it.joinToString(", ") { t -> t.text } + "." } }
+        is Quick.Until -> Store.events.firstOrNull { it.name.equals(q.name, true) || it.name.contains(q.name, true) }?.let { "${it.name}: ${away(it.next(Store.day()) - Store.day()).lowercase()}." }
+        is Quick.Open -> APP_NAMES.firstOrNull { it.equals(q.name, true) }?.let { Route.app = it; "Opening $it." }
         is Quick.SaveNote -> { Store.addNote(q.text); "Saved to your notes." }
         is Quick.Remind -> { Store.addReminder(q.text, q.at); "I’ll remind you: ${q.text}, ${dayClock(q.at)}." }
         is Quick.Train -> if (Store.workout != null) "A workout is already running. Say “finish my workout” to end it." else { startWorkout(q.kind); "${q.kind} started." }

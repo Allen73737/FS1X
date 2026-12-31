@@ -50,9 +50,11 @@ private class Opening(private val part: Float, private val from: Offset) : Shape
         return Outline.Generic(Path().apply { addOval(Rect(from, max(r, .5f))) })
     }
 }
-private class Entry(val name: String, val icon: String)
-private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), Entry("Focus", "moon"), Entry("Briefing", "cal"), Entry("Translator", "globe"), Entry("AI Eyes", "eye"),
-    Entry("Clock", "time"), Entry("Music", "note"), Entry("Breathe", "wave"), Entry("Trends", "step"), Entry("Workout", "run"), Entry("Habits", "rings"), Entry("My apps", "grid"), Entry("Calculator", "calc"), Entry("Watch faces", "sun"))
+private class AppIcon(val name: String, val icon: String)
+private val ENTRIES = listOf(AppIcon("Notes", "pen"), AppIcon("Reminders", "bell"), AppIcon("Focus", "moon"), AppIcon("Briefing", "cal"), AppIcon("Translator", "globe"), AppIcon("AI Eyes", "eye"),
+    AppIcon("Clock", "time"), AppIcon("Music", "note"), AppIcon("Breathe", "wave"), AppIcon("Trends", "step"), AppIcon("Workout", "run"), AppIcon("Habits", "rings"), AppIcon("My apps", "grid"), AppIcon("Calculator", "calc"), AppIcon("Watch faces", "watch2"), AppIcon("Weather", "cloud"), AppIcon("Lists", "check"), AppIcon("Countdowns", "flag"), AppIcon("Journal", "book"),
+    AppIcon("Intervals", "again"), AppIcon("Compass", "compass"), AppIcon("Converter", "swap"), AppIcon("Decide", "dice"), AppIcon("Search", "search"))
+val APP_NAMES = ENTRIES.map { it.name }
 
 @Composable fun AppsScreen(assistant: () -> Unit) {
     var open by rememberSaveable { mutableStateOf("") }; var shown by rememberSaveable { mutableStateOf("") }; val part = remember { Animatable(if (open.isEmpty()) 0f else 1f) }
@@ -61,6 +63,7 @@ private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), 
         if (open.isNotEmpty()) { shown = open; part.animateTo(1f, spring(.95f, 150f)) } else if (shown.isNotEmpty()) { part.animateTo(0f, tween(330, easing = FastOutSlowInEasing)); shown = "" }
     }
     val covered by remember { derivedStateOf { part.value >= .999f } }
+    LaunchedEffect(Route.app) { if (Route.app.isNotEmpty()) { if (Route.app in APP_NAMES) open = Route.app; Route.app = "" } }
     BackHandler(open.isNotEmpty()) { open = "" }
     Box(Modifier.fillMaxSize().onGloballyPositioned { root = it.boundsInRoot().topLeft }) {
         // The launcher sinks back while an app is open.
@@ -77,12 +80,13 @@ private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), 
             }
         }
         if (shown.isNotEmpty()) {
-            val from = (places[shown] ?: Offset(0f, 0f)) - root
+            val from = places[shown]?.minus(root) ?: Offset(540f, 1200f)
             Box(Modifier.fillMaxSize().graphicsLayer { clip = true; shape = if (part.value >= .999f) RectangleShape else Opening(part.value.coerceAtLeast(0f), from) }.background(Night)) {
                 val back: @Composable () -> Unit = { Round("close", "Close") { open = "" } }
                 when (shown) {
                     "Notes" -> NotesTool(back, assistant); "Reminders" -> RemindersTool(back); "Focus" -> FocusTool(back); "Briefing" -> BriefingTool(back); "Translator" -> TranslateTool(back); "AI Eyes" -> EyesTool(back)
-                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "My apps" -> MyAppsTool(back); "Calculator" -> CalcTool(back); "Watch faces" -> FacesTool(back)
+                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "My apps" -> MyAppsTool(back); "Calculator" -> CalcTool(back); "Watch faces" -> FacesTool(back); "Weather" -> WeatherTool(back)
+                    "Lists" -> ListsTool(back); "Countdowns" -> CountdownsTool(back); "Journal" -> JournalTool(back); "Intervals" -> IntervalsTool(back); "Compass" -> CompassTool(back); "Converter" -> ConvertTool(back); "Decide" -> DecideTool(back); "Search" -> SearchTool(back)
                 }
             }
         }
@@ -206,6 +210,7 @@ private fun player(c: Context): MediaController? = try {
             Tile { Big("%,d".format(known.average().roundToInt())); Small("Average over ${known.size} ${if (known.size == 1) "day" else "days"} with a reading. A day only counts up to the last time FS1 X read the watch.") }
             val best = Store.days.maxByOrNull { it.value }; val hit = Store.days.count { it.value >= Store.goal }
             if (best != null) Tile { Small("Best day"); Big("%,d".format(best.value)); Small("${SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(key.parse(best.key)!!)}. You reached your goal of %,d on $hit of ${Store.days.size} saved ${if (Store.days.size == 1) "day" else "days"}.".format(Store.goal)) }
+            BatteryTile()
             val week = Store.workouts.filter { it.since > System.currentTimeMillis() - 7 * 86_400_000L }; if (week.isNotEmpty()) Tile { Small("Workouts, last 7 days"); Big("${week.size}"); Small("${week.sumOf { it.seconds } / 60} minutes in total") }
         }
     }
