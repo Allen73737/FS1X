@@ -51,10 +51,12 @@ private class Opening(private val part: Float, private val from: Offset) : Shape
     }
 }
 private class AppIcon(val name: String, val icon: String)
-private val ENTRIES = listOf(AppIcon("Notes", "pen"), AppIcon("Reminders", "bell"), AppIcon("Focus", "moon"), AppIcon("Briefing", "cal"), AppIcon("Translator", "globe"), AppIcon("AI Eyes", "eye"),
-    AppIcon("Clock", "time"), AppIcon("Music", "note"), AppIcon("Breathe", "wave"), AppIcon("Trends", "step"), AppIcon("Workout", "run"), AppIcon("Habits", "rings"), AppIcon("My apps", "grid"), AppIcon("Calculator", "calc"), AppIcon("Watch faces", "watch2"), AppIcon("Weather", "cloud"), AppIcon("Lists", "check"), AppIcon("Countdowns", "flag"), AppIcon("Journal", "book"),
-    AppIcon("Intervals", "again"), AppIcon("Compass", "compass"), AppIcon("Converter", "swap"), AppIcon("Decide", "dice"), AppIcon("Search", "search"))
-val APP_NAMES = ENTRIES.map { it.name }
+private val DAY = listOf(AppIcon("Notes", "pen"), AppIcon("Reminders", "bell"), AppIcon("Lists", "check"), AppIcon("Timetable", "table"), AppIcon("Countdowns", "flag"), AppIcon("Journal", "book"), AppIcon("Money", "coin"), AppIcon("Weather", "cloud"), AppIcon("Briefing", "cal"))
+private val GROUPS = listOf("Your day" to DAY,
+    "Move and rest" to listOf(AppIcon("Workout", "run"), AppIcon("Intervals", "again"), AppIcon("Trends", "step"), AppIcon("Habits", "rings"), AppIcon("Nudges", "drop"), AppIcon("Weekly report", "chart"), AppIcon("Focus", "moon"), AppIcon("Breathe", "wave"), AppIcon("Sounds", "vol")),
+    "Learn and play" to listOf(AppIcon("Flashcards", "cards"), AppIcon("Translator", "globe"), AppIcon("AI Eyes", "eye"), AppIcon("My apps", "grid"), AppIcon("Watch faces", "watch2"), AppIcon("Merge", "plus")),
+    "Tools" to listOf(AppIcon("Clock", "time"), AppIcon("Calculator", "calc"), AppIcon("Converter", "swap"), AppIcon("Compass", "compass"), AppIcon("Decide", "dice"), AppIcon("Music", "note"), AppIcon("Search", "search")))
+val APP_NAMES = GROUPS.flatMap { it.second }.map { it.name }
 
 @Composable fun AppsScreen(assistant: () -> Unit) {
     var open by rememberSaveable { mutableStateOf("") }; var shown by rememberSaveable { mutableStateOf("") }; val part = remember { Animatable(if (open.isEmpty()) 0f else 1f) }
@@ -69,14 +71,14 @@ val APP_NAMES = ENTRIES.map { it.name }
         // The launcher sinks back while an app is open.
         Box(Modifier.graphicsLayer { val s = 1f - .12f * part.value.coerceIn(0f, 1f); scaleX = s; scaleY = s; alpha = 1f - part.value.coerceIn(0f, 1f) }) {
             if (open.isEmpty() || !covered) Page("Apps") {
-                ENTRIES.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth().arrive().padding(bottom = 10.dp)) { row.forEach { e ->
+                GROUPS.forEach { (title, apps) -> Box(Modifier.arrive().padding(top = 10.dp, bottom = 4.dp)) { Head(title) }; apps.chunked(3).forEach { row -> Row(Modifier.fillMaxWidth().arrive().padding(bottom = 10.dp)) { row.forEach { e ->
                     val ai = e.name == "AI Eyes" || e.name == "Briefing"
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Box(Modifier.onGloballyPositioned { places[e.name] = it.boundsInRoot().center }.press(CircleShape, Color(0xFF1A1E20)) { if (open.isEmpty()) open = e.name }.size(84.dp)
                             .then(if (ai) Modifier.background(Brush.linearGradient(listOf(Aqua, Cream, Coral))) else Modifier), Alignment.Center) { Glyph(e.icon, e.name, 36.dp, if (ai) Deep else Cream) }
                         Text(e.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     }
-                }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } } }
+                }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } } } }
             }
         }
         if (shown.isNotEmpty()) {
@@ -86,7 +88,8 @@ val APP_NAMES = ENTRIES.map { it.name }
                 when (shown) {
                     "Notes" -> NotesTool(back, assistant); "Reminders" -> RemindersTool(back); "Focus" -> FocusTool(back); "Briefing" -> BriefingTool(back); "Translator" -> TranslateTool(back); "AI Eyes" -> EyesTool(back)
                     "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "My apps" -> MyAppsTool(back); "Calculator" -> CalcTool(back); "Watch faces" -> FacesTool(back); "Weather" -> WeatherTool(back)
-                    "Lists" -> ListsTool(back); "Countdowns" -> CountdownsTool(back); "Journal" -> JournalTool(back); "Intervals" -> IntervalsTool(back); "Compass" -> CompassTool(back); "Converter" -> ConvertTool(back); "Decide" -> DecideTool(back); "Search" -> SearchTool(back)
+                    "Lists" -> ListsTool(back); "Countdowns" -> CountdownsTool(back); "Journal" -> JournalTool(back); "Timetable" -> TimetableTool(back); "Flashcards" -> CardsTool(back); "Money" -> MoneyTool(back); "Nudges" -> NudgesTool(back); "Weekly report" -> ReportTool(back); "Sounds" -> SoundsTool(back); "Merge" -> MergeTool(back)
+                    "Intervals" -> IntervalsTool(back); "Compass" -> CompassTool(back); "Converter" -> ConvertTool(back); "Decide" -> DecideTool(back); "Search" -> SearchTool(back)
                 }
             }
         }

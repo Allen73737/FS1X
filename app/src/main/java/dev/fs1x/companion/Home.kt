@@ -59,6 +59,7 @@ object Torch {
     }
 }
 
+val HOME_CARDS = listOf("Classes", "Habits", "Steps", "Heart, oxygen, sleep", "Weather", "Coming up", "Countdowns", "Lists")
 @Composable fun HomeScreen(settings: () -> Unit, go: (Int) -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope()
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) WatchLink.connect(c) else c.toast("FS1 X needs Nearby devices to reach your watch") }
@@ -106,34 +107,39 @@ object Torch {
                 Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Small("Focus"); Rolling("%d:%02d".format(left / 60, left % 60), TextStyle(fontSize = 46.sp, fontWeight = FontWeight(250), fontFeatureSettings = "tnum")) }; Quiet("Stop") { Focus.stop(c) } } }
             }
 
+            if (Store.lessons.isNotEmpty() && "Classes" !in Store.hidden) {
+                var now by remember { mutableStateOf(java.time.LocalDateTime.now()) }; LaunchedEffect(Unit) { while (true) { now = java.time.LocalDateTime.now(); delay(15_000) } }
+                val on = Lessons.now(Store.lessons, now); val next = Lessons.starts(Store.lessons, now).firstOrNull()?.takeIf { it.second.toLocalDate() == now.toLocalDate() }?.first
+                if (on != null || next != null) Tile(onClick = { Route.app = "Timetable" }) { on?.let { Head(it.name); Small("Now, until ${minuteText(it.to)}" + if (it.place.isEmpty()) "" else ", ${it.place}", Cream) }; next?.let { if (on == null) Head(it.name); Small((if (on == null) "At ${minuteText(it.from)}" else "Then ${it.name} at ${minuteText(it.from)}") + if (it.place.isEmpty()) "" else ", ${it.place}") } }
+            }
             Store.workout?.let { w -> Tile(onClick = { go(3) }) { Head("${w.kind} in progress"); Small("Started at ${clock(w.since)}. Open Workout in Apps to finish it.") } }
-            if (Store.habits.isNotEmpty()) Tile { Head("Habits"); Store.habits.forEach { saved -> val h = saved.on(Store.day())
+            if (Store.habits.isNotEmpty() && "Habits" !in Store.hidden) Tile { Head("Habits"); Store.habits.forEach { saved -> val h = saved.on(Store.day())
                 Row(verticalAlignment = Alignment.CenterVertically) { Ring(h.count / h.goal.toFloat(), Modifier.size(50.dp), 5.dp) { if (h.count >= h.goal) Glyph("spark", "Done", 20.dp, Cream) }; Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(h.name); Small("${h.count} of ${h.goal}") }; Round("plus", "Add one to ${h.name}") { Store.count(h, 1) } } } }
 
             val r = WatchLink.today; val steps = r?.steps
-            Tile {
+            if ("Steps" !in Store.hidden) Tile {
                 Text("Steps", color = Soft); Big(steps?.let { "%,d".format(it) } ?: "--")
                 val part by animateFloatAsState(((steps ?: 0) / Store.goal.toFloat()).coerceIn(0f, 1f), spring(.7f, 50f), label = "steps")
                 Box(Modifier.fillMaxWidth().height(12.dp).clip(RoundedCornerShape(6.dp)).background(Field)) { Box(Modifier.fillMaxWidth(part).fillMaxHeight().clip(RoundedCornerShape(6.dp)).background(Brush.horizontalGradient(listOf(Aqua, Cream, Coral)))) }
                 Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Small("Goal %,d".format(Store.goal)) }; TextButton({ Store.aim(Store.goal - 1000) }) { Text("Lower") }; TextButton({ Store.aim(Store.goal + 1000) }) { Text("Raise") } }
                 Small(if (r == null) WatchLink.todayNote else "Read ${dayClock(WatchLink.todayAt)}")
             }
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+            if ("Heart, oxygen, sleep" !in Store.hidden) Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
                 Tile(Modifier.weight(1f)) { Glyph("heart", tint = Coral); Text("Heart", color = Soft); Text(r?.heartRate?.toString() ?: "--", fontSize = 30.sp, fontWeight = FontWeight(300)) }
                 Tile(Modifier.weight(1f)) { Glyph("air", tint = Aqua); Text("Oxygen", color = Soft); Text(r?.oxygen?.let { "$it%" } ?: "--", fontSize = 30.sp, fontWeight = FontWeight(300)) }
                 Tile(Modifier.weight(1f)) { Glyph("moon", tint = Cream); Text("Sleep", color = Soft); Text(r?.sleepMinutes?.let { "${it / 60}h ${it % 60}" } ?: "--", fontSize = 24.sp, lineHeight = 38.sp, fontWeight = FontWeight(300), maxLines = 1, softWrap = false) }
             }
-            if (r != null) Small("Heart, oxygen and sleep haven’t been compared with the watch’s own screen yet. Don’t rely on them for your health.")
+            if (r != null && "Heart, oxygen, sleep" !in Store.hidden) Small("Heart, oxygen and sleep haven’t been compared with the watch’s own screen yet. Don’t rely on them for your health.")
 
-            Tile {
+            if ("Weather" !in Store.hidden) Tile {
                 if (Store.weatherNow.first.isNotEmpty() && !editCity) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Big(Store.weather.first) }; Glyph(Store.sky?.let { Weather.icon(it.code) } ?: "cloud", size = 44.dp, tint = Aqua) }; Small(Store.weather.second); Small("Read at ${clock(Store.weatherAt)}"); Wrap { Go("Forecast") { Route.app = "Weather" }; Quiet("Change city") { editCity = true } } }
                 else if (Store.city.isNotEmpty() && !editCity) { Head("Weather"); Small(if (loading) "Loading the weather for ${Store.city}…" else "Couldn’t update the weather for ${Store.city}."); Wrap { Go("Try again", !loading) { weather(Store.city) }; Quiet("Change city") { editCity = true } } }
                 else { Head("Weather"); Input(city, "Your city") { city = it }; Small("Only the city is sent, to Open-Meteo."); Go(if (loading) "Loading…" else "Show weather", !loading) { weather(city) } }
             }
-            if (events.isNotEmpty() || Store.reminders.isNotEmpty()) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }
+            if ((events.isNotEmpty() || Store.reminders.isNotEmpty()) && "Coming up" !in Store.hidden) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }
             val today = Store.day(); val soon = Store.events.map { it to it.next(today) - today }.filter { it.second in 0..30 }.sortedBy { it.second }.take(3); val open = Store.tasks.filter { !it.done }
-            if (soon.isNotEmpty()) Tile(onClick = { Route.app = "Countdowns" }) { Head("Countdowns"); soon.forEach { (e, n) -> Row { Text(e.name, Modifier.weight(1f)); Text(away(n), color = Cream) } } }
-            if (open.isNotEmpty()) Tile(onClick = { Route.app = "Lists" }) { Head(if (open.size == 1) "One thing to do" else "${open.size} things to do"); open.take(4).forEach { Text(it.text) } }
+            if (soon.isNotEmpty() && "Countdowns" !in Store.hidden) Tile(onClick = { Route.app = "Countdowns" }) { Head("Countdowns"); soon.forEach { (e, n) -> Row { Text(e.name, Modifier.weight(1f)); Text(away(n), color = Cream) } } }
+            if (open.isNotEmpty() && "Lists" !in Store.hidden) Tile(onClick = { Route.app = "Lists" }) { Head(if (open.size == 1) "One thing to do" else "${open.size} things to do"); open.take(4).forEach { Text(it.text) } }
             if (!Ai.ready()) Tile(onClick = settings) { Head("Set up AI"); Small("Add your own key to use summaries, the assistant, translation and AI faces.") }
             if (!Store.summariesOn) Tile(onClick = { go(1) }) { Head("Set up message summaries"); Small("Choose which apps FS1 X may read.") }
         }

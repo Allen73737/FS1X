@@ -21,11 +21,12 @@ The watch needs to have been set up with the Fastrack app first. If the connecti
 ## What it does on the phone
 
 - **Watch faces:** a studio with ready-made designs, your own layouts and faces described in words.
-- **Every day:** notes, reminders, lists, countdowns, a journal, habits, focus timer, weather, morning summary, quiet hours and search.
-- **Fitness:** workouts, intervals, breathing and step trends.
+- **Every day:** notes, reminders, lists, countdowns, a journal, a class timetable with warnings, spending with a monthly limit, repeating nudges, habits, focus timer, weather, morning summary, quiet hours and search.
+- **Fitness:** workouts, intervals, breathing, step trends and a weekly report.
+- **Study and rest:** flashcards that come back when you are due to see them, calm sounds that play with the screen off, and a number puzzle.
 - **Tools:** clock, timer, world clock, calculator, unit converter, compass and level, music controls and chance.
 - **AI, with your own key:** message summaries, an assistant, a translator, questions about photos, and small apps made from a description. It works with Google Gemini, Groq or OpenRouter.
-- **Around the phone:** a home-screen widget, shortcuts on the app icon, sharing text into FS1 X, and a backup file.
+- **Around the phone:** a home-screen widget, shortcuts on the app icon, a Focus tile for quick settings, sharing text into FS1 X, an optional lock that uses the phone's own screen lock, and a backup file.
 
 The assistant also understands some requests without AI, such as "add milk to my shopping list", "remind me to call home at 6 pm", "5 km to miles" and "find my watch".
 

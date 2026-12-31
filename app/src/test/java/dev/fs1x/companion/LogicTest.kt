@@ -271,6 +271,56 @@ class LogicTest {
         assertEquals(Quick.Say("15% × 240 = 36"), Quick.parse("what is 15% of 240?")); assertEquals(Quick.Say("12 × 8 = 96"), Quick.parse("12 x 8")); assertNull(Quick.parse("2026-12-31")); assertNull(Quick.parse("24/7")); assertNull(Quick.parse("42")); assertNull(Quick.parse("0484-2345678"))
     }
 
+    @Test fun classesComeRoundEachWeek() {
+        val mon = java.time.LocalDateTime.of(2027, 1, 4, 9, 0); val maths = Lesson(1, "Maths", 1, 540, 600); val art = Lesson(2, "Art", 1, 605, 660); val all = listOf(art, maths)
+        assertEquals("the one starting now is under way", listOf(art, maths), Lessons.starts(all, mon).map { it.first }); assertEquals(mon.plusDays(7), Lessons.starts(all, mon)[1].second)
+        assertEquals(maths, Lessons.now(all, mon)); assertNull(Lessons.now(all, mon.withHour(10)))
+        assertEquals(maths, Lessons.due(all, mon.minusMinutes(11), 10)!!.first); assertEquals("after the warning rings, the next one is set", art, Lessons.due(all, mon.minusMinutes(10), 10)!!.first); assertNull(Lessons.due(emptyList(), mon, 10))
+    }
+
+    @Test fun cardsWaitLongerOnceKnown() {
+        var c = Card(1, "d", "q", "a"); val waits = (1..6).map { c = c.answer(true, 100); c.due - 100 }
+        assertEquals(listOf(1L, 3L, 7L, 16L, 35L, 35L), waits); assertEquals(Card(1, "d", "q", "a", 0, 200), c.answer(false, 200))
+        assertEquals(listOf("2 + 2" to "4", "a" to "b = c"), Cards.lines("2 + 2 = 4\nno answer\n = x\na= b = c")); assertEquals(listOf("q" to "a"), Cards.read(JSONObject("""{"cards":[{"q":"q","a":"a"},{"q":"only"},5]}"""))); assertTrue(Cards.read(null).isEmpty())
+    }
+
+    @Test fun moneyIsExact() {
+        assertEquals(12050L, Money.read("120.5")); assertEquals(123400L, Money.read("1,234")); for (bad in listOf("", "0", "-5", "x", "999999999999")) assertNull(bad, Money.read(bad))
+        assertEquals("₹120.05", Money.show(12005, "₹")); assertEquals("−$5", Money.show(-500, "$")); assertEquals("Travel", Money.kind("auto to college")); assertEquals("Other", Money.kind("a gift"))
+        val s = Spend(1, java.time.LocalDate.of(2027, 1, 31).toEpochDay(), 250, "Food", "=tea \"big\""); assertEquals("Date,Amount,Kind,Note\n2027-01-31,2.50,Food,\"'=tea \"\"big\"\"\"", Money.csv(listOf(s))); assertTrue(Money.month(listOf(s), java.time.YearMonth.of(2027, 2)).isEmpty())
+        assertEquals(Quick.Spent(12000, "lunch"), Quick.parse("I spent ₹120 on lunch")); assertEquals(Quick.Spent(150050, "books"), Quick.parse("paid 1,500.50 rupees for books")); assertEquals(Quick.MonthSpent, Quick.parse("How much have I spent this month?")); assertEquals(Quick.NextClass, Quick.parse("What's my next class?")); assertNull(Quick.parse("I spent hours on homework"))
+    }
+
+    @Test fun nudgesStayInsideTheirHours() {
+        val n = Nudge(10, "Water", 120, 540, 780); val d = java.time.LocalDateTime.of(2027, 1, 1, 0, 0)
+        assertEquals(d.withHour(9), Nudges.next(n, d)); assertEquals(d.withHour(11), Nudges.next(n, d.withHour(9))); assertEquals(d.withHour(13), Nudges.next(n, d.withHour(12))); assertEquals(d.plusDays(1).withHour(9), Nudges.next(n, d.withHour(13)))
+    }
+
+    @Test fun reportShowsOnlyWhatWasRecorded() {
+        val end = java.time.LocalDate.of(2027, 1, 10).toEpochDay(); fun week(e: Long) = Report.week(e, mapOf("2027-01-10" to 4000, "2027-01-04" to 6000, "2027-01-03" to 9000), emptyList(), mapOf("2027-01-05" to 90), listOf(Entry(end, 4, ""), Entry(end - 7, 1, "")), listOf(Spend(1, end, 300, "Food"), Spend(2, end - 7, 200, "Food")))
+        val w = week(end); assertEquals(listOf(6000, 4000), w.steps.sortedDescending()); assertEquals(listOf(4), w.moods)
+        assertEquals(listOf(Triple("Steps a day", "%,d".format(5000), "From 2 of 7 days"), Triple("Focus", "1 h 30 min", null), Triple("Mood", "Good", "Average of 1 day"), Triple("Spent", "₹3", "50% more than the week before")), Report.lines(w, week(end - 7), "₹"))
+        assertTrue(Report.lines(Report.week(0, emptyMap(), emptyList(), emptyMap(), emptyList(), emptyList()), w, "₹").isEmpty()); assertEquals("About the same as the week before", Report.change(101.0, 100.0))
+    }
+
+    @Test fun mergeJoinsEachTileOnce() {
+        assertEquals(listOf(4, 4, 0, 0) to 8, Merge.push(listOf(2, 2, 2, 2))); assertEquals(listOf(4, 2, 0, 0) to 4, Merge.push(listOf(2, 0, 2, 2))); assertEquals(listOf(8, 4, 0, 0) to 8, Merge.push(listOf(4, 0, 4, 4)))
+        val b = listOf(2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4)
+        assertEquals(listOf(4, 0, 0, 4) + List(12) { 0 } to 4, Merge.move(b, Merge.UP)); assertEquals(4, Merge.move(b, Merge.DOWN).first[12]); assertEquals(2, Merge.move(b, Merge.RIGHT).first[3])
+        assertEquals(2, Merge.start().count { it > 0 }); assertFalse(Merge.over(b)); assertTrue(Merge.over(List(16) { if ((it / 4 + it) % 2 == 0) 2 else 4 })); assertFalse(Merge.over(List(16) { 2 }))
+    }
+
+    @Test fun soundsRepeatWithoutAClick() {
+        for (k in Noise.KINDS) { val s = Noise.make(k); assertEquals(Noise.RATE * Noise.SECONDS, s.size); val loud = Math.sqrt(s.sumOf { it.toDouble() * it } / s.size); assertTrue("$k is audible", loud > 500)
+            val usual = s.asList().zipWithNext { a, b -> Math.abs(b - a) }.max(); assertTrue("$k joins smoothly", Math.abs(s.first() - s.last()) <= usual) }
+    }
+
+    @Test fun answersBecomeLists() {
+        assertEquals(listOf("Pack bag", "Buy milk", "Call home"), points("Here is a plan:\n- **Pack bag**\n2. Buy milk\n * Call home\nGood luck")); assertTrue(points("No list at 5.30 here").isEmpty())
+    }
+
+    @Test fun theLockForgivesAShortAbsence() { assertTrue(Gate.stale(0, 5)); assertFalse(Gate.stale(1000, 20_000)); assertTrue(Gate.stale(1000, 40_000)) }
+
     @Test fun quietHoursCrossMidnight() {
         assertTrue(within(23 * 60, 1320, 420)); assertTrue(within(0, 1320, 420)); assertFalse(within(420, 1320, 420)); assertFalse(within(720, 1320, 420)); assertTrue(within(600, 540, 660)); assertFalse(within(660, 540, 660)); assertFalse(within(5, 60, 60))
         val now = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 31, 7, 30, 0); set(Calendar.MILLISECOND, 0) }

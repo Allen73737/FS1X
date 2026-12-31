@@ -74,6 +74,8 @@ import java.util.*
 }
 
 /* Assistant */
+/** The bullet or numbered lines of an answer, without their marks. */
+fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{1,2}[.)])\\s+(.+)$").find(it)?.groupValues?.get(1)?.replace("**", "")?.trim() }.filter { it.isNotEmpty() }.take(30)
 @Composable fun AssistantScreen() {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val list = rememberLazyListState(); var text by rememberSaveable { mutableStateOf("") }
     fun send(q: String) { if (q.isBlank() || Chat.busy) return; text = ""; scope.launch { Chat.send(c, q)?.let { if (Store.spoken) c.speak(it) } } }
@@ -94,7 +96,7 @@ import java.util.*
                     Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(28.dp)).background(if (m.mine) Cream else Panel).padding(16.dp, 12.dp)) {
                         if (m.from.isNotEmpty() && m.from != "error") Small(m.from)
                         SelectionContainer { Text(m.text, color = if (m.mine) Deep else if (m.from == "error") MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.White) }
-                        if (!m.mine && m.from != "error" && m.from != "FS1 X") Row { TextButton({ c.toWrist("Assistant", m.text) }) { Text("To wrist") }; TextButton({ Store.addNote(m.text); c.toast("Saved to notes") }) { Text("Save") }; TextButton({ c.speak(m.text) }) { Text("Speak") } }
+                        if (!m.mine && m.from != "error" && m.from != "FS1 X") Row { TextButton({ c.toWrist("Assistant", m.text) }) { Text("To wrist") }; TextButton({ Store.addNote(m.text); c.toast("Saved to notes") }) { Text("Save") }; TextButton({ c.speak(m.text) }) { Text("Speak") }; val found = remember(m.text) { points(m.text) }; if (found.size > 1) TextButton({ found.forEach { Store.addTask("To do", it) }; c.toast("${found.size} things added to To do") }) { Text("To list") } }
                     }
                 }
             }
@@ -117,7 +119,9 @@ import java.util.*
         Tile { Toggle("Let the assistant read my notes", "Your notes are then sent to ${Store.provider.title} with each question.", Store.useNotes) { Store.notesInChat(it) }
             if (Store.notes.isNotEmpty()) Wrap { Quiet("Quiz me") { ask("Ask me one short quiz question based on my saved notes. Don’t give the answer until I reply.") }; Quiet("Find promises") { ask("Look through my saved notes and list anything I said I would do, with dates if there are any.") } } }
         if (Store.notes.isEmpty()) Small("No notes yet.")
-        Store.notes.forEach { n -> Tile { SelectionContainer { Text(n.text) }; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Small(dayClock(n.id)) }; TextButton({ c.toWrist("Note", n.text) }) { Text("To wrist") }; IconButton({ Store.removeNote(n) }) { Glyph("bin", "Delete note") } } } }
+        Store.notes.forEach { n -> key(n.id) { var edit by rememberSaveable(n.id) { mutableStateOf<String?>(null) }; val now = edit
+            if (now != null) Tile { Input(now, "Your note", lines = 3) { edit = it }; Wrap { Go("Save", now.isNotBlank()) { Store.setNote(n, now); edit = null }; Quiet("Cancel") { edit = null } } }
+            else Tile { SelectionContainer { Text(n.text) }; Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Small(dayClock(n.id)) }; TextButton({ edit = n.text }) { Text("Edit") }; TextButton({ c.toWrist("Note", n.text) }) { Text("To wrist") }; IconButton({ Store.removeNote(n) }) { Glyph("bin", "Delete note") } } } } }
     }
 }
 @Composable fun RemindersTool(back: @Composable () -> Unit) {
@@ -141,13 +145,14 @@ import java.util.*
         if (Store.focusEnds > 0) {
             var now by remember { mutableLongStateOf(System.currentTimeMillis()) }; LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
             val left = ((Store.focusEnds - now) / 1000).coerceAtLeast(0)
-            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), Alignment.Center) { Ring(left / (min * 60f), Modifier.size(270.dp), 14.dp) { Text("%d:%02d".format(left / 60, left % 60), fontSize = 68.sp, fontWeight = FontWeight(250)) } }
+            Box(Modifier.fillMaxWidth().padding(vertical = 20.dp), Alignment.Center) { Ring(left * 1000f / (Store.focusEnds - Store.focusFrom).coerceAtLeast(1), Modifier.size(270.dp), 14.dp) { Text("%d:%02d".format(left / 60, left % 60), fontSize = 68.sp, fontWeight = FontWeight(250)) } }
             Small("It ends at ${clock(Store.focusEnds)}."); Go("Stop now") { Focus.stop(c) }
         }
         else {
             Wrap { listOf(15, 25, 45, 60, 90).forEach { m -> Choice("$m min", min == m) { min = m } } }
             Tile { Toggle("Silence my phone", "Uses Do Not Disturb, then turns it off again at the end.", quiet) { if (it && !Focus.canSilence(c)) { c.toast("Allow FS1 X to use Do Not Disturb, then come back"); c.open(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)) } else quiet = it } }
             Go("Start $min minutes") { Focus.start(c, min, quiet) }
+            val done = (0L..6L).sumOf { Store.focusDays[java.time.LocalDate.now().minusDays(it).toString()] ?: 0 }; if (done > 0) Small("${if (done == 1) "1 minute" else "$done minutes"} of focus in the last 7 days.")
         }
     }
 }
@@ -233,14 +238,16 @@ import java.util.*
             Head("Quiet hours"); Toggle("No messages on my wrist", "Summaries are still kept in Messages. Reminders you set yourself still arrive.", Store.quietOn) { Store.quiet(it) }
             if (Store.quietOn) { Wrap { Quiet("From ${minuteText(Store.quietFrom)}") { c.pickTime(Store.quietFrom) { Store.quiet(true, from = it) } }; Quiet("Until ${minuteText(Store.quietTo)}") { c.pickTime(Store.quietTo) { Store.quiet(true, to = it) } } }; Small("This only covers messages FS1 X sends. Fastrack has its own setting.") }
         }
+        Tile { Head("Home screen"); Small("Choose which cards you see. Some appear only when there is something to show."); Wrap { HOME_CARDS.forEach { h -> val on = h !in Store.hidden; Choice(h, on) { Store.show(h, !on) } } } }
+        Tile { Head("Privacy"); Toggle("Lock FS1 X", "Asks for your phone’s fingerprint, PIN or pattern when you open FS1 X, and hides it in the list of recent apps. Notifications and the widget still show.", Store.locked) { if (it && !Gate.possible(c)) c.toast("Set a screen lock on your phone first") else Store.lock(it) } }
         Tile { Head("Phone permissions"); Wrap {
             Quiet("Notifications") { if (Build.VERSION.SDK_INT >= 33 && !Wrist.allowed(c)) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else c.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
         Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X ${c.packageManager.getPackageInfo(c.packageName, 0).versionName}, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
-        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, lists, countdowns, journal, faces, habits, workouts, small apps and steps, but not your messages or AI keys. Anyone with the file can read it.")
+        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps and steps, but not your messages or AI keys. Anyone with the file can read it.")
             Wrap { Go("Save a backup") { save.launch("FS1X backup.json") }; Quiet("Restore a backup") { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }; Quiet("Delete everything") { wipe = true } }
     }
-    found?.let { text -> AlertDialog({ found = null }, { TextButton({ found = null; c.toast(if (Store.restore(text)) "Backup restored" else "That isn’t a complete FS1 X backup. Nothing was changed.") }) { Text("Restore") } }, dismissButton = { TextButton({ found = null }) { Text("Cancel") } }, title = { Text("Restore this backup?") }, text = { Text("It replaces your current notes, reminders, lists, countdowns, journal, faces, habits, workouts, small apps and step history.") }) }
-    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, lists, countdowns, journal, summaries, saved faces, habits, workouts, small apps, step history and AI keys. It can’t be undone.") })
+    found?.let { text -> AlertDialog({ found = null }, { TextButton({ found = null; c.toast(if (Store.restore(text)) "Backup restored" else "That isn’t a complete FS1 X backup. Nothing was changed.") }) { Text("Restore") } }, dismissButton = { TextButton({ found = null }) { Text("Cancel") } }, title = { Text("Restore this backup?") }, text = { Text("It replaces your current notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps and step history.") }) }
+    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, summaries, saved faces, habits, workouts, small apps, step history and AI keys. It can’t be undone.") })
 }

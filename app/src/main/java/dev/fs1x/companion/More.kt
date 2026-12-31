@@ -77,7 +77,7 @@ object Morning {
         // A slow connection must not hold up the message, so the wait is short and the loading may finish later.
         if (Store.city.isNotEmpty() && old) { val load = CoroutineScope(Dispatchers.Main).async { try { val n = Store.city; Store.setWeather(n, Weather.load(n, Store.place)) } catch (e: AiError) { } }; withTimeoutOrNull(6000) { load.await() } }
         val end = nextAt(0, Calendar.getInstance()); val today = Store.day()
-        val plans = ((if (Store.useCalendar) Agenda.today(c) else emptyList()) + Store.reminders.filter { it.at < end }.map { it.at to it.text }).sortedBy { it.first }.map { "${clock(it.first)} ${it.second.take(30)}" }
+        val plans = ((if (Store.useCalendar) Agenda.today(c) else emptyList()) + Store.reminders.filter { it.at < end }.map { it.at to it.text } + Lessons.starts(Store.lessons, java.time.LocalDateTime.now()).map { (l, t) -> millis(t) to l.name }.filter { it.first < end }).sortedBy { it.first }.map { "${clock(it.first)} ${it.second.take(30)}" }
         val days = Store.events.map { it to it.next(today) - today }.filter { it.second in 0..7 }.sortedBy { it.second }.map { (e, n) -> "${e.name}: ${away(n).lowercase()}" }
         val sky = Store.sky?.takeIf { Store.weatherNow.first.isNotEmpty() }?.let { s -> "${s.temp} ${Weather.sky(s.code).lowercase()}" + (s.days.firstOrNull()?.let { ", up to ${it.high}°" } ?: "") + if ((s.days.firstOrNull()?.rain ?: 0) >= 50) ", rain likely" else "" }
         Wrist.send(c, "Good morning", text(sky, plans, days, Store.tasks.count { !it.done }), Alarms.MORNING_ID)
@@ -117,7 +117,7 @@ object Finder {
     fun all(q: String): List<Hit> {
         val w = words(q); if (w.isEmpty()) return emptyList()
         return (APP_NAMES.filter { it != "Search" }.map { Hit(it, "Open $it") } + Store.notes.map { Hit("Notes", it.text) } + Store.reminders.map { Hit("Reminders", it.text) } + Store.tasks.map { Hit("Lists", "${it.text}, on ${it.list}") } +
-            Store.events.map { Hit("Countdowns", it.name) } + Store.journal.map { Hit("Journal", it.text) } + Store.habits.map { Hit("Habits", it.name) } + Store.minis.map { Hit("My apps", it.name) } + Store.faces.map { Hit("Watch faces", it.name) } + Store.summaries.map { Hit("Messages", "${it.who}: ${it.text}") }).filter { has(it.text, w) }.take(40)
+            Store.events.map { Hit("Countdowns", it.name) } + Store.journal.map { Hit("Journal", it.text) } + Store.habits.map { Hit("Habits", it.name) } + Store.minis.map { Hit("My apps", it.name) } + Store.lessons.map { Hit("Timetable", "${it.name}, ${dayName(it.day)} ${minuteText(it.from)}") } + Store.cards.map { Hit("Flashcards", it.front) } + Store.spends.filter { it.note.isNotEmpty() }.map { Hit("Money", "${it.note}, ${Money.show(it.amount)}") } + Store.nudges.map { Hit("Nudges", it.text) } + Store.faces.map { Hit("Watch faces", it.name) } + Store.summaries.map { Hit("Messages", "${it.who}: ${it.text}") }).filter { has(it.text, w) }.take(40)
     }
 }
 @Composable fun SearchTool(back: @Composable () -> Unit) {

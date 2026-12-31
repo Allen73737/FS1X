@@ -117,6 +117,11 @@ private val PATHS = mapOf(
     "swap" to "M4 8h14l-4 -4M20 16H6l4 4",
     "dice" to "M5 5h14v14H5zM9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01",
     "search" to "M11 18a7 7 0 1 0 0 -14 7 7 0 0 0 0 14zM16 16l4 4",
+    "table" to "M4 5h16v14H4zM4 10h16M10 10v9M15 10v9",
+    "cards" to "M9 4h11v13H9zM5 8v12h11",
+    "coin" to "M7 5h10M7 9h10M7 5h3a4 4 0 0 1 0 8H7l7 6",
+    "drop" to "M12 3c4 5 6 8 6 11a6 6 0 0 1 -12 0c0 -3 2 -6 6 -11z",
+    "chart" to "M4 20h16M7 17v-5M12 17V6M17 17v-8",
     "pen" to "M5 4h14v16H5zM8 9h8M8 13h8M8 17h4",
 )
 fun outline(name: String): Path = PathParser().parsePathString(PATHS.getValue(name)).toPath()

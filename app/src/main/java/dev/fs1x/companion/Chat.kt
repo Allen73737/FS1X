@@ -28,7 +28,7 @@ object Chat {
         messages.add(Msg(true, q))
         if (image == null) Quick.parse(q)?.let { act(c, it) }?.let { return reply(it, "FS1 X") }
         val who = if (council && image == null) Provider.entries.filter { Ai.ready(it) } else listOf(Store.provider)
-        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, lists, sums, conversions, weather, timers, workouts and habits work without one.", "FS1 X")
+        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, lists, sums, conversions, weather, spending, your next class, timers, workouts and habits work without one.", "FS1 X")
         busy = true
         try {
             val history = messages.filter { it.from != "FS1 X" && it.from != "error" }.takeLast(if (council) 1 else 12)
@@ -49,6 +49,9 @@ object Chat {
         is Quick.ReadList -> { val l = list(q.list); if (Store.tasks.none { it.list == l }) null else Store.tasks.filter { it.list == l && !it.done }.let { if (it.isEmpty()) "Everything on $l is done." else "$l: " + it.joinToString(", ") { t -> t.text } + "." } }
         is Quick.Until -> Store.events.firstOrNull { it.name.equals(q.name, true) || it.name.contains(q.name, true) }?.let { "${it.name}: ${away(it.next(Store.day()) - Store.day()).lowercase()}." }
         is Quick.Open -> APP_NAMES.firstOrNull { it.equals(q.name, true) }?.let { Route.app = it; "Opening $it." }
+        is Quick.Spent -> { val k = Money.kind(q.on); Store.spend(q.amount, k, q.on); "Added ${Money.show(q.amount)} for ${q.on}, under $k." }
+        Quick.MonthSpent -> "${Money.show(Money.month(Store.spends, java.time.YearMonth.now()).sumOf { it.amount })} so far this month."
+        Quick.NextClass -> java.time.LocalDateTime.now().let { now -> Lessons.starts(Store.lessons, now).firstOrNull()?.let { (l, t) -> "${l.name}, ${if (t.toLocalDate() == now.toLocalDate()) "today" else dayName(l.day, java.time.format.TextStyle.FULL)} at ${minuteText(l.from)}" + (if (l.place.isEmpty()) "." else ", ${l.place}.") } ?: "Your timetable is empty. Add classes under Apps, Timetable." }
         is Quick.SaveNote -> { Store.addNote(q.text); "Saved to your notes." }
         is Quick.Remind -> { Store.addReminder(q.text, q.at); "I’ll remind you: ${q.text}, ${dayClock(q.at)}." }
         is Quick.Train -> if (Store.workout != null) "A workout is already running. Say “finish my workout” to end it." else { startWorkout(q.kind); "${q.kind} started." }

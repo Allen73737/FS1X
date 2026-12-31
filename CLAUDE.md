@@ -8,7 +8,8 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 
 ## State
 
-- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio, clock, music controls, breathing, step trends, calculator, workouts, habits, world clock, daily reminders, home-screen widget, backup file, small apps made by AI (`Mini.kt`), weather forecast with an offline city list (`Sky.kt`), lists, countdowns and journal (`Plan.kt`), intervals, compass, converter and chance (`Kit.kt`), and in `More.kt`: search, morning summary, quiet hours, text shared from other apps, icon shortcuts, watch battery history and the first-start welcome.
+- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio, clock, music controls, breathing, step trends, calculator, workouts, habits, world clock, daily reminders, home-screen widget, backup file, small apps made by AI (`Mini.kt`), weather forecast with an offline city list (`Sky.kt`), lists, countdowns and journal (`Plan.kt`), intervals, compass, converter and chance (`Kit.kt`), and in `More.kt`: search, morning summary, quiet hours, text shared from other apps, icon shortcuts, watch battery history and the first-start welcome. Added in 2.2: timetable and flashcards (`Study.kt`), money, nudges and weekly report (`Life.kt`), calm sounds made in code (`Sound.kt`), the Merge puzzle (`Merge.kt`), the app lock and the Focus quick settings tile (`Gate.kt`).
+- Alarm ids: 1 focus, 2 morning summary, 3 next class, 10 to 29 nudges, 100 and up reminders.
 - The interface follows the prototype: one living light behind every screen (`LivingLight` in `Design.kt`), black, coloured by the chosen face. Shared pieces are in `Design.kt`, the launcher and small apps in `Apps.kt`.
 - Faces sent from FS1 X work on the watch (owner, 31 December 2026). The owner does not want small moving extras, only the design's own light moving. FS1 X builds that as a loop of pictures ("Moving" in Studio). Sending it is locked by `FaceFile.MOVING_APPROVED` until the owner agrees.
 - Wallpapers and moving designs are for the watch only (owner, 31 December 2026). FS1 X must never offer or set a wallpaper on the phone.
@@ -16,7 +17,7 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 - `probe/` is the original small Java battery test (package `dev.fs1x.probe`). Version 0.2 was confirmed on the real watch on 30 December 2026. Keep it as a known-good reference.
 - The command allowlist is `WatchProtocol` in `app/src/main/java/dev/fs1x/companion/WatchLink.kt`, with tests in `LogicTest.kt`.
 - Steps are read from the watch. Heart rate, oxygen and sleep use the same reply but are not checked yet. It must never show invented readings.
-- Version 2.1 was built without the phone connected. Until the owner tries it, treat its new screens as not tested on a real phone.
+- Versions 2.1 and 2.2 were built without the phone connected. Until the owner tries it, treat their new screens as not tested on a real phone.
 - Bundled fonts are under the SIL Open Font License. See `docs/licenses/`.
 
 ## Build on Windows 11, without Android Studio

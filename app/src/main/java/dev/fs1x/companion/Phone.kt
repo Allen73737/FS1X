@@ -25,7 +25,11 @@ object Wrist {
     fun allowed(c: Context) = NotificationManagerCompat.from(c).areNotificationsEnabled()
     fun send(c: Context, title: String, text: String, id: Int = (System.currentTimeMillis() % 1_000_000).toInt() + 1000): Boolean {
         if (Store.direct) WatchLink.notify(c, title, text)
-        if (!allowed(c)) return Store.direct
+        return phone(c, title, text, id) || Store.direct
+    }
+    /** Only on the phone. Fastrack may still pass it on. */
+    fun phone(c: Context, title: String, text: String, id: Int): Boolean {
+        if (!allowed(c)) return false
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_note)
             .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
@@ -37,6 +41,7 @@ object Wrist {
 object Alarms {
     const val FOCUS_ID = 1
     const val MORNING_ID = 2
+    const val LESSON_ID = 3
     private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, AlarmReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     fun set(c: Context, r: Reminder) = at(c, r.id, r.at)
@@ -57,25 +62,28 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
+        if (id == Alarms.LESSON_ID) { Lessons.ring(c); return }
+        if (id in Nudges.IDS) { Nudges.ring(c, id); return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
         if (r.daily) Store.repeatReminder(r) else Store.removeReminder(id)
         Wrist.send(c, "Reminder", r.text, id)
     }
 }
 
-/** Android forgets alarms after a restart, so they are set again here. */
+/** Android forgets alarms after a restart, and a new time zone moves the hours of the day, so they are set again here. */
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
-        if (i.action != Intent.ACTION_BOOT_COMPLETED && i.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        if (i.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)) return
         Store.reminders.toList().forEach { Alarms.set(c, it) }
         if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
-        Morning.set(c)
+        Morning.set(c); Lessons.set(c); Store.nudges.toList().forEach { Nudges.set(c, it) }
     }
 }
 
 object Focus {
     fun canSilence(c: Context) = c.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
     fun start(c: Context, minutes: Int, silence: Boolean) {
+        if (Store.focusEnds > 0) stop(c) // ends the old one properly, which also gives back Do Not Disturb
         val m = c.getSystemService(NotificationManager::class.java)
         // Leave Do Not Disturb alone if the owner already turned it on.
         val quiet = silence && canSilence(c) && m.currentInterruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL
@@ -169,6 +177,9 @@ sealed class Quick {
     data class ReadList(val list: String) : Quick()
     data class Until(val name: String) : Quick()
     data class Open(val name: String) : Quick()
+    data class Spent(val amount: Long, val on: String) : Quick()
+    data object MonthSpent : Quick()
+    data object NextClass : Quick()
     /** An answer that was worked out here, such as a sum. */
     data class Say(val text: String) : Quick()
 
@@ -188,6 +199,9 @@ sealed class Quick {
             Regex("(?:what is|what's|what’s|read) (?:on )?(?:my |the )?(.{1,20}?) list").matchEntire(plain)?.let { return ReadList(it.groupValues[1]) }
             Regex("how (?:many days|long)(?: is it| are left)? (?:until|till|to) (?:my |the )?(.{2,40})").matchEntire(plain)?.let { return Until(it.groupValues[1]) }
             Regex("^open (?:my |the )?(.{2,20})$", RegexOption.IGNORE_CASE).find(s)?.let { return Open(it.groupValues[1]) }
+            Regex("^(?:i )?(?:just )?(?:spent|paid) (?:[₹$€£]|rs\\.?)? ?([\\d,]+(?:\\.\\d{1,2})?)(?: ?(?:rupees|rs|dollars|euros|pounds))? (?:on|for) (.{1,60})$", RegexOption.IGNORE_CASE).find(s)?.let { m -> Money.read(m.groupValues[1])?.let { return Spent(it, m.groupValues[2]) } }
+            if (Regex("how much (?:have i spent|did i spend)(?: this month)?").matches(plain)) return MonthSpent
+            if (Regex("(?:(?:what is|what's|what’s|when is|when's|when’s) )?(?:my |the )?next (?:class|lesson)").matches(plain)) return NextClass
             answer(plain)?.let { return Say(it) }
             Regex("start (?:a |my |an? evening |a morning )?(?:new )?(walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matchEntire(plain)?.let { return Train(it.groupValues[1].replaceFirstChar(Char::uppercase)) }
             if (Regex("(?:finish|stop|end) (?:my |the )?(?:workout|walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matches(plain)) return EndTraining

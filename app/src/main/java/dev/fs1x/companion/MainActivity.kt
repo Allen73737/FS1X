@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -55,6 +56,8 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
         i.getStringExtra("open")?.let { Route.app = it }
     }
+    override fun onStart() { super.onStart(); Gate.back(this) }
+    override fun onStop() { if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
     fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
     override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.disconnect(); super.onDestroy() }
 }
@@ -79,12 +82,13 @@ private const val SETTINGS = 5
     val working = Chat.busy || WatchLink.state == Link.Connecting || WatchLink.faceSent != null
     LaunchedEffect(Route.app) { when (Route.app) { "" -> {}; "Assistant" -> { settings = false; tab = 2; Route.app = "" }; "Messages" -> { settings = false; tab = 1; Route.app = "" }; else -> { settings = false; tab = 3 } } }
     BackHandler(settings || tab != 0) { if (settings) settings = false else tab = 0 }
+    // A locked app also keeps its words from screen readers.
     Box(Modifier.fillMaxSize().background(Night)) {
         LivingLight(
             when (screen) { 0 -> Store.face.shape; 1 -> "Veil"; 2 -> "Bloom"; 3 -> "Galaxy"; 4 -> "Aurora"; else -> "Column" },
             if (!woke) 0f else when (screen) { 0 -> 1f; 2 -> if (Chat.messages.isEmpty()) .6f else .35f; 4 -> .15f; else -> .42f },
             when (screen) { 0 -> .43f; 2 -> .34f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (!woke) .2f else if (screen == 0) .66f else 1f)
-        AnimatedContent(screen, Modifier.fillMaxSize().statusBarsPadding().imePadding(), transitionSpec = {
+        AnimatedContent(screen, Modifier.fillMaxSize().then(if (Store.locked && !Gate.open) Modifier.clearAndSetSemantics { } else Modifier).statusBarsPadding().imePadding(), transitionSpec = {
             val d = if (targetState > initialState) 1 else -1
             (fadeIn(tween(280, 80)) + scaleIn(spring(.78f, 300f), .88f) + slideInHorizontally(spring(.82f, 300f)) { it / 4 * d }) togetherWith
                 (fadeOut(tween(170)) + scaleOut(tween(260), .92f) + slideOutHorizontally(tween(260)) { -it / 5 * d }) using SizeTransform(false)
@@ -96,8 +100,11 @@ private const val SETTINGS = 5
         AnimatedVisibility(!typing, Modifier.align(Alignment.BottomCenter), slideInVertically(spring(.7f, 300f)) { it } + fadeIn(), slideOutVertically { it } + fadeOut()) {
             Dock(if (settings) -1 else tab) { tab = it; settings = false }
         }
+        val shut = Store.locked && !Gate.open
+        val window = (LocalContext.current as? android.app.Activity)?.window; LaunchedEffect(Store.locked) { window?.setFlags(if (Store.locked) android.view.WindowManager.LayoutParams.FLAG_SECURE else 0, android.view.WindowManager.LayoutParams.FLAG_SECURE) }
         if (greet) Welcome { Store.welcome(); greet = false }
-        if (Route.shared.isNotEmpty()) SharedText()
+        if (Route.shared.isNotEmpty() && !shut) SharedText()
+        if (shut) LockScreen()
     }
 }
 
