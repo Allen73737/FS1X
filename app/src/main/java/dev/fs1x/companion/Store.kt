@@ -49,13 +49,15 @@ object Store {
     /** Steps by day (yyyy-MM-dd), only as read from the watch. */
     var days by mutableStateOf(mapOf<String, Int>()); private set
     var goal by mutableIntStateOf(8000); private set
-    /** The design used for the moving phone wallpaper. */
-    var wall by mutableStateOf(Face()); private set
     var useNotes by mutableStateOf(false); private set
     var useCalendar by mutableStateOf(false); private set
     var spoken by mutableStateOf(false); private set
     var city by mutableStateOf(""); private set
     var weather by mutableStateOf("" to ""); private set
+    var weatherAt by mutableStateOf(0L); private set
+    var place: Place? = null; private set
+    /** Empty when the last weather is too old to pass off as the weather now. */
+    val weatherNow get() = if (Weather.fresh(weatherAt, System.currentTimeMillis())) weather else "" to ""
     var focusEnds by mutableLongStateOf(0L); private set
     var focusSilenced by mutableStateOf(false); private set
 
@@ -74,7 +76,6 @@ object Store {
         faceProved = p.getBoolean("faceProved", false)
         battery = p.getInt("battery", -1).takeIf { it >= 0 }; batteryAt = p.getLong("batteryAt", 0)
         face = try { Face.clean(JSONObject(p.getString("face", "{}")!!)) } catch (e: Exception) { Face() }
-        wall = try { Face.clean(JSONObject(p.getString("wall", "{}")!!)) } catch (e: Exception) { Face() }
         goal = p.getInt("goal", 8000)
         days = try { JSONObject(p.getString("days", "{}")!!).let { j -> j.keys().asSequence().associateWith { j.getInt(it) } } } catch (e: Exception) { emptyMap() }
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
@@ -82,7 +83,8 @@ object Store {
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
         summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false)
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
-        city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!
+        city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
+        place = p.getString("place", "")!!.split("|").takeIf { it.size == 3 }?.let { l -> Place(l[2], l[0].toDoubleOrNull() ?: return@let null, l[1].toDoubleOrNull() ?: return@let null) }
         focusEnds = p.getLong("focusEnds", 0); focusSilenced = p.getBoolean("focusSilenced", false)
     }
     private fun <T> MutableList<T>.fill(key: String, make: (JSONObject) -> T) {
@@ -101,7 +103,6 @@ object Store {
     fun proveFace() { faceProved = true; p.edit().putBoolean("faceProved", true).apply() }
     fun setBattery(pc: Int, at: Long) { battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply(); HomeWidget.refresh(app) }
     fun aim(n: Int) { goal = n.coerceIn(1000, 50_000); p.edit().putInt("goal", goal).apply() }
-    fun pickWall(f: Face) { wall = f; p.edit().putString("wall", f.json().toString()).apply() }
     /** Keeps the highest reading of a day, for the last 90 days with one. */
     fun addDay(day: String, steps: Int) { days = (days + (day to maxOf(steps, days[day] ?: 0))).toSortedMap().entries.toList().takeLast(90).associate { it.key to it.value }; p.edit().putString("days", JSONObject(days).toString()).apply(); HomeWidget.refresh(app) }
     fun pickFace(f: Face) { face = f; p.edit().putString("face", f.json().toString()).apply() }
@@ -144,9 +145,12 @@ object Store {
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v) }
     fun speakReplies(v: Boolean) { spoken = v; flag("spoken", v) }
-    fun setWeather(c: String, w: Pair<String, String>) { city = c; weather = w; p.edit().putString("city", c).putString("temp", w.first).putString("sky", w.second).apply() }
+    fun setWeather(c: String, w: Sky) {
+        city = c; weather = w.temp to w.words; weatherAt = System.currentTimeMillis(); place = w.place
+        p.edit().putString("city", c).putString("temp", w.temp).putString("sky", w.words).putLong("skyAt", weatherAt).putString("place", "${w.place.lat}|${w.place.lon}|${w.place.name}").apply()
+    }
     fun focus(ends: Long, silenced: Boolean) { focusEnds = ends; focusSilenced = silenced; p.edit().putLong("focusEnds", ends).putBoolean("focusSilenced", silenced).apply() }
-    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis"); private val OBJECTS = listOf("days", "face", "wall")
+    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis"); private val OBJECTS = listOf("days", "face")
     /** Everything worth moving to another phone. Message summaries and AI keys are left out on purpose. */
     fun backup(): String = JSONObject().put("fs1x", 1).put("goal", goal).also { j ->
         LISTS.forEach { k -> j.put(k, JSONArray(p.getString(k, "[]"))) }; OBJECTS.forEach { k -> j.put(k, JSONObject(p.getString(k, "{}")!!)) }

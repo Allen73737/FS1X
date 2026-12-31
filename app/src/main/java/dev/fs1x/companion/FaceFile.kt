@@ -40,8 +40,8 @@ object FaceFile {
     private const val LAST = 0x70C + 10
     private const val DAY = 2
     private const val SECOND = 5
-    /** The owner has not agreed to send moving faces yet. Change this only after their clear yes. */
-    const val MOVING_APPROVED = false
+    /** The owner agreed to send moving faces on 31 December 2026: byte 0x716 set to 05, nothing else new. */
+    const val MOVING_APPROVED = true
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun ByteArray.put(at: Int, s: String) = hex(s).copyInto(this, at)

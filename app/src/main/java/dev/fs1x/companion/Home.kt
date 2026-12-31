@@ -47,7 +47,6 @@ object Torch {
     } catch (e: Exception) { false }
 }
 
-private var weatherAt = 0L
 @Composable private fun Clock() {
     val c = LocalContext.current; var now by remember { mutableStateOf(Date()) }
     LaunchedEffect(Unit) { while (true) { now = Date(); delay(1000 - System.currentTimeMillis() % 1000) } }
@@ -65,8 +64,8 @@ private var weatherAt = 0L
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) WatchLink.connect(c) else c.toast("FS1 X needs Nearby devices to reach your watch") }
     fun connect() { if (Build.VERSION.SDK_INT >= 31) allow.launch(Manifest.permission.BLUETOOTH_CONNECT) else WatchLink.connect(c) }
     var city by remember { mutableStateOf(Store.city) }; var editCity by remember { mutableStateOf(false) }; var loading by remember { mutableStateOf(false) }
-    fun weather(name: String) { if (name.isBlank() || loading) return; loading = true; scope.launch { try { Store.setWeather(name.trim(), Weather.load(name.trim())); weatherAt = System.currentTimeMillis(); editCity = false } catch (e: AiError) { c.toast(e.message!!) } finally { loading = false } } }
-    LaunchedEffect(Unit) { if (Store.city.isNotEmpty() && System.currentTimeMillis() - weatherAt > 20 * 60_000) weather(Store.city) }
+    fun weather(name: String, quiet: Boolean = false) { if (name.isBlank() || loading) return; loading = true; scope.launch { try { val n = name.trim(); Store.setWeather(n, Weather.load(n, Store.place.takeIf { n == Store.city })); editCity = false } catch (e: AiError) { if (!quiet) c.toast(e.message!!) } finally { loading = false } } }
+    LaunchedEffect(Unit) { if (Store.city.isNotEmpty() && System.currentTimeMillis() - Store.weatherAt > 20 * 60_000) weather(Store.city, quiet = true) }
     val events = remember(Store.useCalendar) { if (Store.useCalendar) Agenda.today(c) else emptyList() }
     val ready = WatchLink.state == Link.Ready; val scroll = rememberScrollState(); val cascade = remember { Cascade() }
     val half = Modifier.fillMaxHeight()
@@ -126,7 +125,8 @@ private var weatherAt = 0L
             if (r != null) Small("Heart, oxygen and sleep haven’t been compared with the watch’s own screen yet. Don’t rely on them for your health.")
 
             Tile {
-                if (Store.weather.first.isNotEmpty() && !editCity) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Big(Store.weather.first) }; Glyph("cloud", size = 44.dp, tint = Aqua) }; Small(Store.weather.second); Quiet("Change city") { editCity = true } }
+                if (Store.weatherNow.first.isNotEmpty() && !editCity) { Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { Big(Store.weather.first) }; Glyph("cloud", size = 44.dp, tint = Aqua) }; Small(Store.weather.second); Small("Read at ${clock(Store.weatherAt)}"); Quiet("Change city") { editCity = true } }
+                else if (Store.city.isNotEmpty() && !editCity) { Head("Weather"); Small(if (loading) "Loading the weather for ${Store.city}…" else "Couldn’t update the weather for ${Store.city}."); Wrap { Go("Try again", !loading) { weather(Store.city) }; Quiet("Change city") { editCity = true } } }
                 else { Head("Weather"); Input(city, "Your city") { city = it }; Small("Only the city is sent, to Open-Meteo."); Go(if (loading) "Loading…" else "Show weather", !loading) { weather(city) } }
             }
             if (events.isNotEmpty() || Store.reminders.isNotEmpty()) Tile { Head("Coming up"); events.take(4).forEach { Text("${clock(it.first)}  ${it.second}") }; Store.reminders.take(4).forEach { Text("${dayClock(it.at)}  ${it.text}") } }

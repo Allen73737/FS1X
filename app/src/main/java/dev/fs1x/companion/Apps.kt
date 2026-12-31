@@ -1,6 +1,5 @@
 package dev.fs1x.companion
 
-import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -53,7 +52,7 @@ private class Opening(private val part: Float, private val from: Offset) : Shape
 }
 private class Entry(val name: String, val icon: String)
 private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), Entry("Focus", "moon"), Entry("Briefing", "cal"), Entry("Translator", "globe"), Entry("AI Eyes", "eye"),
-    Entry("Clock", "time"), Entry("Music", "note"), Entry("Breathe", "wave"), Entry("Trends", "step"), Entry("Workout", "run"), Entry("Habits", "rings"), Entry("My apps", "grid"), Entry("Calculator", "calc"), Entry("Wallpapers", "sun"))
+    Entry("Clock", "time"), Entry("Music", "note"), Entry("Breathe", "wave"), Entry("Trends", "step"), Entry("Workout", "run"), Entry("Habits", "rings"), Entry("My apps", "grid"), Entry("Calculator", "calc"), Entry("Watch faces", "sun"))
 
 @Composable fun AppsScreen(assistant: () -> Unit) {
     var open by rememberSaveable { mutableStateOf("") }; var shown by rememberSaveable { mutableStateOf("") }; val part = remember { Animatable(if (open.isEmpty()) 0f else 1f) }
@@ -83,7 +82,7 @@ private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), 
                 val back: @Composable () -> Unit = { Round("close", "Close") { open = "" } }
                 when (shown) {
                     "Notes" -> NotesTool(back, assistant); "Reminders" -> RemindersTool(back); "Focus" -> FocusTool(back); "Briefing" -> BriefingTool(back); "Translator" -> TranslateTool(back); "AI Eyes" -> EyesTool(back)
-                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "My apps" -> MyAppsTool(back); "Calculator" -> CalcTool(back); "Wallpapers" -> WallpaperTool(back)
+                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "My apps" -> MyAppsTool(back); "Calculator" -> CalcTool(back); "Watch faces" -> FacesTool(back)
                 }
             }
         }
@@ -248,26 +247,18 @@ object Sum {
     }
 }
 
-/* Wallpapers */
-/** Opens Android's own preview, where the owner decides. */
-fun Context.openWallpaper() = open(Intent(WallpaperManager.ACTION_CHANGE_LIVE_WALLPAPER).putExtra(WallpaperManager.EXTRA_LIVE_WALLPAPER_COMPONENT, ComponentName(this, LiveWallpaper::class.java)))
-@Composable fun WallpaperTool(back: @Composable () -> Unit) {
-    val c = LocalContext.current; val all = remember(Store.faces.size) { (Face.MOVING + Store.faces + Face.PRESETS.filter { it.lines > 0 }).distinctBy { it.name } }
-    val pages = rememberPagerState(all.indexOfFirst { it.name == Store.wall.name }.coerceAtLeast(0)) { all.size }; val f = all[pages.currentPage.coerceIn(all.indices)]
+/* Watch faces */
+@Composable fun FacesTool(back: @Composable () -> Unit) {
+    val c = LocalContext.current; val all = remember(Store.faces.size) { (Face.MOVING + Store.faces + Face.PRESETS).distinctBy { it.name } }
+    val pages = rememberPagerState(all.indexOfFirst { it.name == Store.face.name }.coerceAtLeast(0)) { all.size }; val f = all[pages.currentPage.coerceIn(all.indices)]
     Column(Modifier.fillMaxSize().padding(top = 14.dp).navigationBarsPadding().padding(bottom = 96.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Wallpapers", style = MaterialTheme.typography.headlineMedium); Small("Moving light for your phone. Swipe to choose.") }; back() }
+        Row(Modifier.padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text("Watch faces", style = MaterialTheme.typography.headlineMedium); Small("For your watch. Swipe to choose.") }; back() }
         HorizontalPager(pages, Modifier.weight(1f).fillMaxWidth().padding(vertical = 14.dp), contentPadding = PaddingValues(horizontal = 64.dp), pageSpacing = 14.dp) { n ->
-            val near = n == pages.currentPage; val t = rememberTime(near)
-            Canvas(Modifier.fillMaxSize().graphicsLayer { val d = abs(pages.currentPage - n + pages.currentPageOffsetFraction).coerceIn(0f, 1f); val s = 1f - .16f * d; scaleX = s; scaleY = s; alpha = 1f - .5f * d; clip = true; shape = RoundedCornerShape(44.dp) }.semantics { contentDescription = "${all[n].name} wallpaper" }) {
-                drawIntoCanvas { LiveWallpaper.paint(it.nativeCanvas, all[n], t.value, size.width, size.height, if (near) 60 else 28) }
+            Box(Modifier.fillMaxSize().graphicsLayer { val d = abs(pages.currentPage - n + pages.currentPageOffsetFraction).coerceIn(0f, 1f); val s = 1f - .16f * d; scaleX = s; scaleY = s; alpha = 1f - .5f * d }.semantics { contentDescription = "${all[n].name} watch face" }, Alignment.Center) {
+                WatchFace(all[n], Modifier.fillMaxWidth(), moving = n == pages.currentPage)
             }
         }
         Text(f.name, style = MaterialTheme.typography.titleLarge); Spacer(Modifier.height(10.dp))
-        Wrap {
-            Go("Use on this phone") {
-                Store.pickWall(f); c.openWallpaper()
-            }
-            Quiet("Edit in Studio") { Store.pickFace(f); c.toast("${f.name} is open in Studio") }
-        }
+        Go("Open in Studio") { Store.pickFace(f); c.toast("${f.name} is ready in Studio. Send it to your watch from there.") }
     }
 }

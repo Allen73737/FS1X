@@ -189,13 +189,14 @@ class LogicTest {
         }
     }
 
-    /** A moving face differs from the accepted layout in one settings byte, and can't be sent before the owner agrees. */
-    @Test fun movingFacesChangeOneByteAndStayLocked() {
+    /** A moving face differs from the accepted layout in one settings byte, and no other value of that byte can be sent. */
+    @Test fun movingFacesChangeOneByteOnly() {
         val d = sampleFace(); val m = FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots, d.time, true)
         val a = FaceFile.build(d); val b = FaceFile.build(m)
         assertEquals(listOf(0x716), a.indices.filter { a[it] != b[it] }); assertEquals(2, a[0x716].toInt()); assertEquals(5, b[0x716].toInt())
         assertTrue(FaceFile.read(b).moving); assertFalse(FaceFile.read(a).moving)
-        assertFalse(FaceFile.MOVING_APPROVED); assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(FaceFile.pack(b)) }
+        assertTrue(FaceFile.checked(FaceFile.pack(b)).isNotEmpty())
+        for (v in listOf(0, 1, 3, 4, 6, 7, 255)) { val odd = b.copyOf().also { it[0x716] = v.toByte() }; assertThrows("$v", RuntimeException::class.java) { FaceFile.checked(FaceFile.pack(odd)) } }
     }
 
     @Test fun smallAppsAreCleaned() {
@@ -217,6 +218,12 @@ class LogicTest {
     @Test fun habitsStartAgainEachDay() {
         val h = Habit(1, "Water", 2, 100, 2, 3)
         assertEquals(4, h.run); assertEquals(h, h.on(100)); assertEquals(Habit(1, "Water", 2, 101, 0, 4), h.on(101)); assertEquals(0, h.on(102).run); assertEquals(0, h.copy(count = 1).on(101).run)
+    }
+
+    @Test fun oldWeatherIsNotShownAsNow() {
+        val now = 1_000_000_000_000L
+        assertTrue(Weather.fresh(now - 60_000, now)); assertFalse(Weather.fresh(now - Weather.FRESH, now))
+        assertFalse(Weather.fresh(0, now)); assertFalse(Weather.fresh(now + 60_000, now))
     }
 
     @Test fun dailyRemindersMoveToTheNextDayToCome() {

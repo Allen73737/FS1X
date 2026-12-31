@@ -118,7 +118,7 @@ private const val SETTINGS = 5
 @Composable fun live(): () -> Live {
     val c = LocalContext.current
     val next = remember(Store.useCalendar) { (if (Store.useCalendar) Agenda.today(c) else emptyList()).firstOrNull()?.let { clock(it.first) + " " + it.second.take(16) } ?: "No events" }
-    return { Live(Calendar.getInstance(), next, Store.battery, Store.weather.first, WatchLink.today?.steps, WatchLink.today?.heartRate, Store.goal) }
+    return { Live(Calendar.getInstance(), next, Store.battery, Store.weatherNow.first, WatchLink.today?.steps, WatchLink.today?.heartRate, Store.goal) }
 }
 @Composable fun WatchFace(f: Face, modifier: Modifier, moving: Boolean = false) {
     val t = rememberTime(moving); val now = live()

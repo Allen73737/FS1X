@@ -284,13 +284,27 @@ The key is private. Never write it into code, logs or these notes.
 
 ## Moving watch faces
 
-Nothing here has been sent to the watch.
+The owner approved sending moving faces on 31 December 2026. The first was sent that day, and the watch reported it installed.
+The owner reported that the two moving pictures work on the watch. (Confirmed: a seconds layer is redrawn. Its exact rhythm was not measured)
+The owner does not want small moving extras. They want the ribbon itself to move.
 
 - The Fastrack app has a video face builder (`getVideoDialBinFile`), but it is in the code for HiSilicon watches. The builder for Realtek watches makes one still background with number, weekday and status layers. (Matched)
 - So a video face made by that code must not be sent to this watch.
-- The layer list has a value for seconds (5). If the watch redraws that layer every second, ten small pictures used as its digits would move once a second. (Guess)
+- The layer list has a value for seconds (5). The watch redraws that layer, so ten small pictures used as its digits move. (Confirmed on 31 December 2026)
 - To stay within the size of the face the watch is known to accept, those pictures can be about 38x38 with slightly smaller weekdays, and the day of the month has to go. (Calculated)
 - The app can now build such a face ("Moving" in Studio). In the settings, one byte differs from the accepted layout: 0x716 is 05 (seconds) instead of 02 (day of the month). (Calculated, tested on the laptop)
 - The ten "digits" are 54x54 pictures of one full turn. The right one moves every second, the left one every ten seconds. The weekday is an 8x8 blank in the corner. The file stays within the accepted size.
-- `FaceFile.checked` refuses it while `MOVING_APPROVED` is false. Only the owner's clear yes changes that.
+- `FaceFile.checked` allows only 02 and 05 in that byte. Every other value is refused.
 - "My layout" in Studio uses other picture sizes and places, within the accepted size. `FaceFile.checked` already allows these. Not seen on the watch yet.
+
+### A turning ribbon
+
+Read from Fastrack's builder `FissionCustomDialUtil.getBigDiaInfoBinDataV2`. Nothing in this part has been sent to the watch.
+
+- How a layer is drawn: 0 not used, 1 still picture, 2 number, 3 text, 4 picture chosen by value, 5 GIF, 6 clock pointer, 7 normal pointer. (Matched with the app)
+- The builder makes faces with hands. It uses kind 6 for hours, minutes and seconds, so the seconds pair is `05 06`. (Matched with the app, never seen on this watch)
+- A hand is one picture with a centre point, a margin and a background colour. (Matched with the app)
+- For faces with hands, the builder also sets the top bit of byte 0x74B. (Matched with the app)
+- A ribbon picture used as the second hand should make one turn a minute. (Guess)
+- Whether it would turn smoothly or in steps, and how big it can be, is unknown.
+- GIF is only a name in that builder. No use of it was found, so its layout is unknown. Do not send a guessed one.

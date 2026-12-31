@@ -57,7 +57,6 @@ import kotlin.math.roundToInt
                     Wrap {
                         Quiet("Copy design") { c.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("FS1 X face", f.json().toString())); note = "Design copied" }
                         Quiet("Paste design") { val t = c.getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(c)?.toString(); try { set(Face.clean(JSONObject(t!!))); note = "Design pasted" } catch (e: Exception) { note = "That isn’t a face design" } }
-                        Quiet("Use as phone wallpaper") { Store.pickWall(f); c.openWallpaper() }
                         Quiet("Share picture") { scope.launch { picture(c, f, now()) } }
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }

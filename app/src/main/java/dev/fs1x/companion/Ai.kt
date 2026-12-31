@@ -123,18 +123,29 @@ object Ai {
     }
 }
 
+/** Where a city is. Kept after the first lookup, because the lookup address is not always reachable. */
+data class Place(val name: String, val lat: Double, val lon: Double)
+class Sky(val temp: String, val words: String, val place: Place)
+
 /** Open-Meteo needs no key. Only the city name and its map position are sent. */
 object Weather {
-    suspend fun load(city: String): Pair<String, String> = withContext(Dispatchers.IO) {
+    /** Older weather than this is not shown as today's. */
+    const val FRESH = 3 * 3_600_000L
+    fun fresh(at: Long, now: Long) = at > 0 && now - at in 0 until FRESH
+    private fun find(city: String): Place {
+        val q = java.net.URLEncoder.encode(city, "UTF-8")
+        val found = try { get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=$q") } catch (e: IOException) { throw AiError("The city lookup isn’t answering. Try again later, or on another network.") }
+        val p = JSONObject(found).optJSONArray("results")?.optJSONObject(0) ?: throw AiError("Couldn’t find that city.")
+        return Place(p.getString("name"), p.getDouble("latitude"), p.getDouble("longitude"))
+    }
+    suspend fun load(city: String, known: Place?): Sky = withContext(Dispatchers.IO) {
         try {
-            val q = java.net.URLEncoder.encode(city, "UTF-8")
-            val place = JSONObject(get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=$q")).optJSONArray("results")?.optJSONObject(0)
-                ?: throw AiError("Couldn’t find that city.")
-            val w = JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=${place.getDouble("latitude")}&longitude=${place.getDouble("longitude")}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto"))
+            val place = known ?: find(city)
+            val w = JSONObject(get("https://api.open-meteo.com/v1/forecast?latitude=${place.lat}&longitude=${place.lon}&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=1&timezone=auto"))
             val now = w.getJSONObject("current"); val d = w.getJSONObject("daily")
             fun day(k: String) = Math.round(d.getJSONArray(k).optDouble(0, 0.0))
             val temp = "${Math.round(now.getDouble("temperature_2m"))}°"
-            temp to "${sky(now.getInt("weather_code"))} in ${place.getString("name")}. High ${day("temperature_2m_max")}°, low ${day("temperature_2m_min")}°, rain chance ${day("precipitation_probability_max")}%"
+            Sky(temp, "${sky(now.getInt("weather_code"))} in ${place.name}. High ${day("temperature_2m_max")}°, low ${day("temperature_2m_min")}°, rain chance ${day("precipitation_probability_max")}%", place)
         } catch (e: AiError) { throw e } catch (e: Exception) { throw AiError("Couldn’t load the weather. Check your internet connection.") }
     }
     fun sky(code: Int) = when (code) { 0 -> "Clear"; 1, 2 -> "Partly cloudy"; 3 -> "Cloudy"; 45, 48 -> "Fog"; in 51..67, in 80..82 -> "Rain"; in 71..77, 85, 86 -> "Snow"; in 95..99 -> "Thunderstorm"; else -> "Mixed weather" }

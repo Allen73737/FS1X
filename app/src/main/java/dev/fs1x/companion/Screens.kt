@@ -154,7 +154,7 @@ import java.util.*
 @Composable fun BriefingTool(back: @Composable () -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); var out by rememberSaveable { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { Store.calendarInChat(it) }
-    val plain = (Agenda.today(c).takeIf { Store.useCalendar }.orEmpty().map { "${clock(it.first)} ${it.second}" } + Store.reminders.filter { it.at < System.currentTimeMillis() + 86_400_000 }.map { "${clock(it.at)} ${it.text}" } + listOfNotNull(Store.weather.second.ifEmpty { null })).joinToString("\n")
+    val plain = (Agenda.today(c).takeIf { Store.useCalendar }.orEmpty().map { "${clock(it.first)} ${it.second}" } + Store.reminders.filter { it.at < System.currentTimeMillis() + 86_400_000 }.map { "${clock(it.at)} ${it.text}" } + listOfNotNull(Store.weatherNow.second.ifEmpty { null })).joinToString("\n")
     Page("Briefing", action = back) {
         Tile { Toggle("Use my calendar", "Shown on this phone. It is sent to ${Store.provider.title} only when you ask the AI.", Store.useCalendar) { if (it && !Agenda.allowed(c)) allow.launch(Manifest.permission.READ_CALENDAR) else Store.calendarInChat(it) } }
         Tile { Head("Next up"); Text(plain.ifEmpty { "Nothing planned. Add reminders, your calendar or your city to fill this in." }) }
