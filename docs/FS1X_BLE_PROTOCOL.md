@@ -291,20 +291,47 @@ The owner does not want small moving extras. They want the ribbon itself to move
 - The Fastrack app has a video face builder (`getVideoDialBinFile`), but it is in the code for HiSilicon watches. The builder for Realtek watches makes one still background with number, weekday and status layers. (Matched)
 - So a video face made by that code must not be sent to this watch.
 - The layer list has a value for seconds (5). The watch redraws that layer, so ten small pictures used as its digits move. (Confirmed on 31 December 2026)
-- To stay within the size of the face the watch is known to accept, those pictures can be about 38x38 with slightly smaller weekdays, and the day of the month has to go. (Calculated)
-- The app can now build such a face ("Moving" in Studio). In the settings, one byte differs from the accepted layout: 0x716 is 05 (seconds) instead of 02 (day of the month). (Calculated, tested on the laptop)
-- The ten "digits" are 54x54 pictures of one full turn. The right one moves every second, the left one every ten seconds. The weekday is an 8x8 blank in the corner. The file stays within the accepted size.
-- `FaceFile.checked` allows only 02 and 05 in that byte. Every other value is refused.
+- FS1 X no longer makes that face. `FaceFile.checked` refuses it.
 - "My layout" in Studio uses other picture sizes and places, within the accepted size. `FaceFile.checked` already allows these. Not seen on the watch yet.
 
-### A turning ribbon
+### A moving ribbon
+
+FS1 X can build this face ("Moving" in Studio). It has not been sent. The owner has to approve it first, so `FaceFile.MOVING_APPROVED` is false.
+
+This comes from reading the watch's own program, version V1.18, for the 410x502 screen. The copy was already on the phone, left by the Fastrack app.
+It was only read. Never send it to the watch and never add it to git.
+
+- A layer of kind 5 is a loop of pictures. The watch adds a counter to the layer's first picture number. (Matched in the watch program)
+- The background is the first layer. Its settings begin at 0x400. (Matched in the watch program and in recorded faces)
+- A row of a compact picture is a list of runs. Each run has one byte for how many colours, one byte for how often each is repeated, then the colours. A table of 4-byte row starts comes first. (Matched in the watch program)
+- The watch clears its drawing memory before each part of the screen, and skips black in repeated runs. (Matched in the watch program)
+- The watch draws layers in order, so the numbers come after the moving background. (Matched in the watch program)
+- The watch unpacks a face into 0x180000 bytes, and nothing was found that checks the unpacked size. A bigger face could damage what is stored after it. (Matched in the watch program)
+- FS1 X therefore stays within 762168 bytes unpacked, the size already accepted.
+
+- When the first layer is an ordinary background, the watch puts a layer of its own in front and moves the others back. The first pair of "shows" and "kind" bytes stays behind as a copy. (Matched in the watch program)
+- So a loop must never be the first layer. The watch would take the length of the loop from its own layer, which is zero, and divide by it. (Matched in the watch program)
+
+The moving face is the accepted still face with one more layer after the background. The number layers and their pairs move back by one place.
+The other differences are the picture count, the picture table and the pictures.
+
+| Byte | Value | Meaning |
+|---|---|---|
+| 0x41F | 01 | The plain background is stored compact |
+| 0x444 | 9A 01 F6 01 | The new layer is 410x502 |
+| 0x448 | 28 00 00 00 | Its first picture is number 40 |
+| 0x44E | 01 01 | The picture is in this face, and stored compact |
+| 0x450 | C8 00 | 200 ms for each picture. The watch accepts 200, 250, 500 and 1000 |
+| 0x452 | up to 2E 00 | How many pictures are in the loop |
+| 0x70E | FF 05 | The new pair: shows nothing, kind is a loop |
+
+The pictures play there and back. Each is stored once, and the table points to it twice.
+Whether the watch keeps up with five pictures a second is unknown. (Guess: it does, because its own pictures can use the same compact form)
+
+### Hands
 
 Read from Fastrack's builder `FissionCustomDialUtil.getBigDiaInfoBinDataV2`. Nothing in this part has been sent to the watch.
 
-- How a layer is drawn: 0 not used, 1 still picture, 2 number, 3 text, 4 picture chosen by value, 5 GIF, 6 clock pointer, 7 normal pointer. (Matched with the app)
-- The builder makes faces with hands. It uses kind 6 for hours, minutes and seconds, so the seconds pair is `05 06`. (Matched with the app, never seen on this watch)
-- A hand is one picture with a centre point, a margin and a background colour. (Matched with the app)
-- For faces with hands, the builder also sets the top bit of byte 0x74B. (Matched with the app)
-- A ribbon picture used as the second hand should make one turn a minute. (Guess)
-- Whether it would turn smoothly or in steps, and how big it can be, is unknown.
-- GIF is only a name in that builder. No use of it was found, so its layout is unknown. Do not send a guessed one.
+- How a layer is drawn: 0 not used, 1 still picture, 2 number, 3 text, 4 picture chosen by value, 5 loop, 6 clock pointer, 7 normal pointer. (Matched with the app)
+- Faces with hands use kind 6 for hours, minutes and seconds, and set the top bit of byte 0x74B. (Matched with the app)
+- A hand is one picture with a centre point, a margin and a background colour. (Matched with the app and the watch program)

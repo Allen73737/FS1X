@@ -65,10 +65,11 @@ import kotlin.math.roundToInt
                         Head("Full watch face"); Small("Builds this design as a real face file. The picture is read back from the finished file.")
                         Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == look) { look = l } } }; Small(look.about)
                         made?.takeIf { it.first == f && it.second == look }?.let { (_, _, m) ->
-                            var frame by remember(m) { mutableStateOf<Bitmap?>(null) }; LaunchedEffect(m) { while (true) { frame = withContext(Dispatchers.Default) { FaceArt.shown(m.second, java.util.Calendar.getInstance()) }; delay(1000 - System.currentTimeMillis() % 1000) } }
+                            var frame by remember(m) { mutableStateOf<Bitmap?>(null) }; val beat = if (m.second.moving) FaceFile.FRAME_MS.toLong() else 1000L
+                            LaunchedEffect(m) { while (true) { frame = withContext(Dispatchers.Default) { FaceArt.shown(m.second, java.util.Calendar.getInstance(), (System.currentTimeMillis() / beat % 100_000).toInt()) }; delay(beat - System.currentTimeMillis() % beat) } }
                             val locked = m.second.moving && !FaceFile.MOVING_APPROVED
                             Box(Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21).background(Color.Black)) { frame?.let { Image(it.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.fillMaxSize()) } }
-                            Small("Built and checked, ${m.first.size / 1024} KB. " + if (locked) "Sending moving faces is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
+                            Small("Built and checked, ${m.first.size / 1024} KB. " + (if (m.second.moving) "${m.second.frames.size} pictures of the light, in a ${"%.0f".format(m.second.loop.size * FaceFile.FRAME_MS / 1000f)}-second loop. " else "") + if (locked) "Sending moving faces is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
                             if (Store.faceProved && !locked) Go("Send to watch", WatchLink.faceSent == null) { sure = m.first to false }
                         }
                         if (why.isNotEmpty()) Small(why, Cream)
@@ -79,7 +80,7 @@ import kotlin.math.roundToInt
                         if (!Store.faceProved && trial.exists()) Quiet("Send the test face", WatchLink.faceSent == null) { sure = trial.readBytes() to true }
                         sure?.let { (file, isTest) -> AlertDialog({ sure = null }, confirmButton = { TextButton({ sure = null; WatchLink.sendFace(file, isTest) }) { Text("Send") } }, dismissButton = { TextButton({ sure = null }) { Text("Cancel") } },
                             title = { Text("Send to your watch?") }, text = { Text("It replaces the downloaded face. Keep the watch next to the phone and this screen open for about a minute. If something goes wrong, FS1 X can’t repair the watch.") }) }
-                        Go("Build and preview", !busy) { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look) }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock." } finally { busy = false } } }
+                        Go("Build and preview", !busy) { if (look == WatchLook.Moving && (f.lines == 0 || f.speed == 0f || f.glow == 0f)) why = "This design has no moving light. Choose more lines or a higher speed under Light." else { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look).also { File(c.getExternalFilesDir(null), "last_face.bin").writeBytes(it.first) } }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock" + (if (look == WatchLook.Moving) " or fewer lines." else ".") } finally { busy = false } } } }
                     }
                     Tile {
                         Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")

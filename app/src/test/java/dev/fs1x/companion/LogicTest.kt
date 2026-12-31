@@ -189,14 +189,33 @@ class LogicTest {
         }
     }
 
-    /** A moving face differs from the accepted layout in one settings byte, and no other value of that byte can be sent. */
-    @Test fun movingFacesChangeOneByteOnly() {
-        val d = sampleFace(); val m = FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots, d.time, true)
-        val a = FaceFile.build(d); val b = FaceFile.build(m)
-        assertEquals(listOf(0x716), a.indices.filter { a[it] != b[it] }); assertEquals(2, a[0x716].toInt()); assertEquals(5, b[0x716].toInt())
-        assertTrue(FaceFile.read(b).moving); assertFalse(FaceFile.read(a).moving)
-        assertTrue(FaceFile.checked(FaceFile.pack(b)).isNotEmpty())
-        for (v in listOf(0, 1, 3, 4, 6, 7, 255)) { val odd = b.copyOf().also { it[0x716] = v.toByte() }; assertThrows("$v", RuntimeException::class.java) { FaceFile.checked(FaceFile.pack(odd)) } }
+    private fun movingFace(): FaceFile.Design {
+        val d = sampleFace(); val r = java.util.Random(3)
+        // Black, long runs, doubled dots, single dots and repeated rows, so every way of storing a row is used.
+        val frames = List(5) { n -> FaceFile.Pic(410, 502, IntArray(410 * 502).also { px -> for (y in 150 until 300) for (x in 0 until 410) px[y * 410 + x] = FaceFile.from565(when {
+            y < 170 -> 0x07E0 + n; y < 190 -> (x / 2 * 7 + y + n) and 0xFFFF; y < 200 -> r.nextInt(65536); y % 2 == 1 -> FaceFile.to565(px[(y - 1) * 410 + x]); x in 100 + n..200 -> (x * 31 + y) and 0xFFFF; else -> 0 }) }) }
+        return FaceFile.Design(d.preview, FaceFile.Pic(410, 502, IntArray(410 * 502)), d.symbols, d.weekdays, d.small, d.spots, d.time, frames)
+    }
+
+    /** A moving face is the accepted face with one more layer after the background. That layer must never come first. */
+    @Test fun movingFacesChangeOnlyTheBackground() {
+        val m = movingFace(); val a = FaceFile.build(FaceFile.Design(m.preview, m.background, m.symbols, m.weekdays, m.small, m.spots, m.time)); val b = FaceFile.build(m)
+        // Taking the extra layer out again must give the accepted settings, apart from the "stored compactly" mark.
+        val c = b.copyOf(0x800); b.copyInto(c, 0x430, 0x460, 0x70C); c.fill(0, 0x6DC, 0x70C); b.copyInto(c, 0x70E, 0x710, 0x71C); c.fill(0, 0x71A, 0x71C)
+        assertEquals(listOf(0x41F), (0 until 0x800).filter { a[it] != c[it] })
+        assertEquals(mapOf(20 to 0x9A, 21 to 1, 22 to 0xF6, 23 to 1, 24 to 40, 30 to 1, 31 to 1, 32 to 200, 34 to 8), (0 until 48).associateWith { b[0x430 + it].toInt() and 0xFF }.filterValues { it != 0 })
+        assertArrayEquals(byteArrayOf(-1, 1, -1, 5), b.copyOfRange(0x70C, 0x710))
+        assertEquals(listOf(0, 1, 2, 3, 4, 3, 2, 1), m.loop); assertEquals(48, b[0x80C].toInt()); assertTrue(b.size < a.size)
+    }
+
+    @Test fun movingFacesSurviveAndStayLocked() {
+        val m = movingFace(); val raw = FaceFile.build(m); val file = FaceFile.pack(raw); val back = FaceFile.proper(file)
+        m.frames.zip(back.frames).forEach { (x, y) -> assertArrayEquals(x.rgb.map { it and 0xFFFFFF }.toIntArray(), y.rgb.map { it and 0xFFFFFF }.toIntArray()) }
+        assertEquals(FaceFile.weight(m.frames), raw.size - (FaceFile.MOST - FaceFile.room(listOf(m.preview) + m.symbols + m.weekdays + m.small, m.background)))
+        for (at in listOf(0x418, 0x41F, 0x422, 0x448, 0x44C, 0x44F, 0x450, 0x452, 0x454, 0x70D, 0x70F, 0x718, 0x844, 0x8E0)) for (v in listOf(0, 2, 3, 6, 7, 255)) {
+            val bad = raw.copyOf().also { it[at] = v.toByte() }; if (!bad.contentEquals(raw)) assertThrows("$at $v", RuntimeException::class.java) { FaceFile.proper(FaceFile.pack(bad)) }
+        }
+        if (FaceFile.MOVING_APPROVED) assertTrue(FaceFile.checked(file).isNotEmpty()) else assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
     }
 
     @Test fun smallAppsAreCleaned() {

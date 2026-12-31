@@ -6,12 +6,12 @@ import kotlin.math.roundToInt
 enum class WatchLook(val title: String, val about: String) {
     Tested("Tested", "The layout already seen on your watch: one row of numbers near the top."),
     Own("My layout", "Bigger numbers, placed and stacked like your design. This layout hasn’t been seen on the watch yet."),
-    Moving("Moving", "Two small lights turn on the watch. The right one moves every second, the left one every ten. This hasn’t been tried on the watch yet.")
+    Moving("Moving", "The light itself moves, like on this screen. The watch plays it as a loop, five pictures a second. This hasn’t been tried on the watch yet.")
 }
 
 /**
  * Sizes and places for the pictures of a watch face. All of them together never hold more pixels than the face the watch is known to accept.
- * [spots] are hours, colon, minutes, weekday, then the day or the turning lights.
+ * [spots] are hours, colon, minutes, weekday, then the day.
  */
 class WatchPlan(val digitW: Int, val digitH: Int, val dayW: Int, val dayH: Int, val smallW: Int, val smallH: Int, val spots: List<FaceFile.Spot>, val boxes: List<Box>, val dated: Boolean) {
     data class Box(val x: Int, val y: Int, val w: Int, val h: Int) { fun hits(o: Box) = x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h }
@@ -30,14 +30,13 @@ class WatchPlan(val digitW: Int, val digitH: Int, val dayW: Int, val dayH: Int, 
                 val under = clock.y + clock.h + 12
                 return if (under + b.h <= FaceFile.H - EDGE) b.copy(y = under) else b.copy(y = clock.y - 12 - b.h)
             }
-            val moving = look == WatchLook.Moving; val date = q.w.firstOrNull { it.k in listOf("date", "weekday", "day") }.takeIf { !moving }
-            val (dw, dh) = if (moving) 40 to 60 else if (date != null) 46 to 65 else 56 to 79
+            val date = q.w.firstOrNull { it.k in listOf("date", "weekday", "day") }
+            val (dw, dh) = if (date != null) 46 to 65 else 56 to 79
             val stack = q.clock == "Stack" || q.clock == "Split"
             val clock = if (stack) place(q.cx, q.cy, dw * 2, dh * 2 + 8) else place(q.cx, q.cy, dw * 5, dh)
             val hours = FaceFile.Spot(clock.x, clock.y); val minutes = if (stack) FaceFile.Spot(clock.x, clock.y + dh + 8) else FaceFile.Spot(clock.x + dw * 3, clock.y)
             // The minutes are drawn after the colon, so in a stack the colon hides behind them.
             val colon = if (stack) minutes else FaceFile.Spot(clock.x + dw * 2, clock.y)
-            if (moving) { val b = clear(place(q.lx, q.ly, 108, 54), clock); return WatchPlan(dw, dh, 8, 8, 54, 54, listOf(hours, colon, minutes, FaceFile.Spot(0, 0), FaceFile.Spot(b.x, b.y)), listOf(clock, b), false) }
             // Without a date the weekday and day are tiny blanks in the rounded corner, because the watch expects five layers.
             if (date == null) return WatchPlan(dw, dh, 8, 8, 8, 8, listOf(hours, colon, minutes, FaceFile.Spot(0, 0), FaceFile.Spot(8, 0)), listOf(clock), false)
             val b = clear(place(date.x, date.y, 100, 22), clock)
