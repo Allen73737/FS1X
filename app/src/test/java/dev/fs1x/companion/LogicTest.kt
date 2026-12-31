@@ -176,6 +176,39 @@ class LogicTest {
         assertArrayEquals(f.readBytes(), FaceFile.pack(FaceFile.build(FaceFile.read(FaceFile.unpack(f.readBytes())))))
     }
 
+    @Test fun everyWatchLayoutFits() {
+        for (q in Face.PRESETS + Face.PRESETS.flatMap { p -> listOf(8f, 92f).flatMap { v -> listOf(p.copy(cx = v, cy = v, lx = v, ly = v), p.copy(cy = v, ly = v, w = p.w.map { it.copy(x = 100 - v, y = v) })) } }) for (look in WatchLook.entries) {
+            val p = WatchPlan.of(q, look); val name = "${q.name} $look"
+            assertTrue(name, p.pixels <= WatchPlan.ROOM)
+            for (b in p.boxes) assertTrue(name, b.x >= 0 && b.y >= 0 && b.x + b.w <= FaceFile.W && b.y + b.h <= FaceFile.H)
+            if (p.boxes.size == 2) assertFalse(name, p.boxes[0].hits(p.boxes[1]))
+            fun set(n: Int, w: Int, h: Int) = List(n) { FaceFile.Pic(w, h, IntArray(w * h)) }
+            // Building checks that every layer is on the screen.
+            val d = FaceFile.Design(set(1, 300, 367)[0], set(1, 410, 502)[0], set(14, p.digitW, p.digitH), set(14, p.dayW, p.dayH), set(10, p.smallW, p.smallH), p.spots, 1)
+            if (q === Face.PRESETS[0]) assertTrue(FaceFile.build(d).size <= FaceFile.MOST)
+        }
+    }
+
+    /** A moving face differs from the accepted layout in one settings byte, and can't be sent before the owner agrees. */
+    @Test fun movingFacesChangeOneByteAndStayLocked() {
+        val d = sampleFace(); val m = FaceFile.Design(d.preview, d.background, d.symbols, d.weekdays, d.small, d.spots, d.time, true)
+        val a = FaceFile.build(d); val b = FaceFile.build(m)
+        assertEquals(listOf(0x716), a.indices.filter { a[it] != b[it] }); assertEquals(2, a[0x716].toInt()); assertEquals(5, b[0x716].toInt())
+        assertTrue(FaceFile.read(b).moving); assertFalse(FaceFile.read(a).moving)
+        assertFalse(FaceFile.MOVING_APPROVED); assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(FaceFile.pack(b)) }
+    }
+
+    @Test fun habitsStartAgainEachDay() {
+        val h = Habit(1, "Water", 2, 100, 2, 3)
+        assertEquals(4, h.run); assertEquals(h, h.on(100)); assertEquals(Habit(1, "Water", 2, 101, 0, 4), h.on(101)); assertEquals(0, h.on(102).run); assertEquals(0, h.copy(count = 1).on(101).run)
+    }
+
+    @Test fun dailyRemindersMoveToTheNextDayToCome() {
+        val r = Reminder(1, "x", afternoon.timeInMillis, true); val c = Calendar.getInstance().apply { timeInMillis = r.next(afternoon.timeInMillis) }
+        assertEquals(31, c.get(Calendar.DAY_OF_MONTH)); assertEquals(15, c.get(Calendar.HOUR_OF_DAY))
+        assertTrue(r.next(afternoon.timeInMillis + 5 * 86_400_000L) > afternoon.timeInMillis + 5 * 86_400_000L)
+    }
+
     /** Uses the owner's private recording when it is there. It is never in git, so this is skipped elsewhere. */
     @Test fun rebuildsTheRecordedFaceExactly() {
         val f = java.io.File("../captures/face_file.bin"); org.junit.Assume.assumeTrue(f.exists())

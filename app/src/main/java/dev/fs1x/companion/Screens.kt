@@ -121,17 +121,18 @@ import java.util.*
     }
 }
 @Composable fun RemindersTool(back: @Composable () -> Unit) {
-    val c = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }
-    fun add(at: Long) { if (!Wrist.allowed(c)) c.toast("Allow notifications in Settings, or the reminder can’t appear"); Store.addReminder(text, at); text = "" }
+    val c = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }; var daily by rememberSaveable { mutableStateOf(false) }
+    fun add(at: Long) { if (!Wrist.allowed(c)) c.toast("Allow notifications in Settings, or the reminder can’t appear"); Store.addReminder(text, at, daily); text = "" }
     Page("Reminders", action = back) {
         Input(text, "Remind me to") { text = it }
+        Tile { Toggle("Every day", "Repeats at the same time until you delete it.", daily) { daily = it } }
         Wrap {
             listOf(10 to "10 min", 30 to "30 min", 60 to "1 hour").forEach { (m, n) -> Go(n, text.isNotBlank()) { add(System.currentTimeMillis() + m * 60_000L) } }
             Quiet("Pick a time", text.isNotBlank()) { val n = Calendar.getInstance(); TimePickerDialog(c, { _, h, m -> val t = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0) }; if (t.timeInMillis <= System.currentTimeMillis()) t.add(Calendar.DAY_OF_YEAR, 1); add(t.timeInMillis) }, n.get(Calendar.HOUR_OF_DAY), n.get(Calendar.MINUTE), DateFormat.is24HourFormat(c)).show() }
         }
         if (!Alarms.exact(c)) Tile { Small("Android may deliver reminders a few minutes late unless you allow exact alarms."); if (Build.VERSION.SDK_INT >= 31) Quiet("Allow exact alarms") { c.open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + c.packageName))) } }
         if (Store.reminders.isEmpty()) Small("No reminders set.")
-        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Glyph("bin", "Delete reminder") } } } }
+        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(if (r.daily) "Every day, ${clock(r.at)}" else dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Glyph("bin", "Delete reminder") } } } }
     }
 }
 @Composable fun FocusTool(back: @Composable () -> Unit) {
@@ -199,6 +200,15 @@ import java.util.*
     val notify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
     fun work(f: suspend () -> String) { busy = true; note = "Working…"; scope.launch { note = try { f() } catch (e: AiError) { e.message!! } finally { busy = false } } }
     fun load() = work { models = Ai.models(c, p); "Found ${models.size} models. Choose one below." }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { u -> if (u != null) scope.launch {
+        val text = Store.backup(); val ok = withContext(Dispatchers.IO) { try { c.contentResolver.openOutputStream(u)!!.use { it.write(text.toByteArray()) }; true } catch (e: Exception) { false } }
+        c.toast(if (ok) "Backup saved" else "Couldn’t save the backup there")
+    } }
+    var found by remember { mutableStateOf<String?>(null) }
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { u -> if (u != null) scope.launch {
+        found = withContext(Dispatchers.IO) { try { c.contentResolver.openInputStream(u)!!.use { s -> val o = java.io.ByteArrayOutputStream(); val b = ByteArray(8192); while (o.size() < 5_000_000) { val n = s.read(b); if (n < 0) break; o.write(b, 0, n) }; o.toString("UTF-8") } } catch (e: Exception) { null } }
+        if (found == null) c.toast("Couldn’t open that file")
+    } }
     Page("Settings", action = { Round("close", "Close settings", back) }) {
         Tile {
             Head("AI provider")
@@ -220,7 +230,9 @@ import java.util.*
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
         Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X 2.0, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
-        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of backups."); Quiet("Delete everything") { wipe = true } }
+        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, faces, habits, workouts and steps, but not your messages or AI keys. Anyone with the file can read it.")
+            Wrap { Go("Save a backup") { save.launch("FS1X backup.json") }; Quiet("Restore a backup") { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }; Quiet("Delete everything") { wipe = true } }
     }
-    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces, step history and AI keys. It can’t be undone.") })
+    found?.let { text -> AlertDialog({ found = null }, { TextButton({ found = null; c.toast(if (Store.restore(text)) "Backup restored" else "That isn’t a complete FS1 X backup. Nothing was changed.") }) { Text("Restore") } }, dismissButton = { TextButton({ found = null }) { Text("Cancel") } }, title = { Text("Restore this backup?") }, text = { Text("It replaces your current notes, reminders, faces, habits, workouts and step history.") }) }
+    if (wipe) AlertDialog({ wipe = false }, { TextButton({ Store.wipe(); wipe = false; c.toast("Everything deleted") }) { Text("Delete") } }, dismissButton = { TextButton({ wipe = false }) { Text("Keep") } }, title = { Text("Delete everything?") }, text = { Text("This removes your notes, reminders, summaries, saved faces, habits, workouts, step history and AI keys. It can’t be undone.") })
 }

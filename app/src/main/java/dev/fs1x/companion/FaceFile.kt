@@ -19,8 +19,8 @@ object FaceFile {
 
     class Pic(val w: Int, val h: Int, val rgb: IntArray) { init { require(w > 0 && h > 0 && rgb.size == w * h) } }
     data class Spot(val x: Int, val y: Int)
-    /** Places for hours, colon, minutes, weekday and day of the month, in that order. */
-    class Design(val preview: Pic, val background: Pic, val symbols: List<Pic>, val weekdays: List<Pic>, val small: List<Pic>, val spots: List<Spot>, val time: Int) {
+    /** Places for hours, colon, minutes, weekday and day of the month, in that order. A [moving] face shows seconds in place of the day. */
+    class Design(val preview: Pic, val background: Pic, val symbols: List<Pic>, val weekdays: List<Pic>, val small: List<Pic>, val spots: List<Spot>, val time: Int, val moving: Boolean = false) {
         init {
             require(preview.w == PREVIEW_W && preview.h == PREVIEW_H && background.w == W && background.h == H)
             require(symbols.size == 14 && weekdays.size == 14 && small.size == 10 && spots.size == 5)
@@ -36,6 +36,12 @@ object FaceFile {
     private val LAYERS = listOf(Layer(2, 2, 4), Layer(12, 1, 1), Layer(2, 2, 4), Layer(16, 1, 1), Layer(30, 2, 4))
     /** What each layer shows, background first: nothing, hours, nothing, minutes, weekday, day. */
     private val SHOWS = "FF010302FF01040207040202"
+    /** The byte that says what the last layer shows. */
+    private const val LAST = 0x70C + 10
+    private const val DAY = 2
+    private const val SECOND = 5
+    /** The owner has not agreed to send moving faces yet. Change this only after their clear yes. */
+    const val MOVING_APPROVED = false
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun ByteArray.put(at: Int, s: String) = hex(s).copyInto(this, at)
@@ -61,7 +67,7 @@ object FaceFile {
             o.put16(a + 12, d.spots[i].x); o.put16(a + 14, d.spots[i].y); o.put16(a + 20, p.w); o.put16(a + 22, p.h)
             o.put32(a + 24, l.first); o.put16(a + 28, l.icon); o.put16(a + 30, 1)
         }
-        o.put(0x70C, SHOWS); o.put(0x74C, "C800"); o.put16(0x74E, (0x400 until 0x40A).sumOf { o.u8(it) }.inv()); o.fill(-1, 0x750, BASE)
+        o.put(0x70C, SHOWS); o[LAST] = (if (d.moving) SECOND else DAY).toByte(); o.put(0x74C, "C800"); o.put16(0x74E, (0x400 until 0x40A).sumOf { o.u8(it) }.inv()); o.fill(-1, 0x750, BASE)
         NAME.copyInto(o, BASE); o.put16(BASE + 12, PICTURES); o.put16(BASE + 14, 2)
         o.put32(BASE + 0x34, start); o.put32(BASE + 0x38, pixels); o.time(BASE + 0x3C, d.time)
         var at = start
@@ -84,7 +90,7 @@ object FaceFile {
             Pic(w, h, IntArray(w * h) { from565((o.u8(at + 2 * it) shl 8) or o.u8(at + 2 * it + 1)) })
         }
         val spots = LAYERS.indices.map { val a = 0x430 + it * 0x30; Spot(o.u16(a + 12), o.u16(a + 14)) }
-        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, Integer.reverseBytes(o.i32(0x400)))
+        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, Integer.reverseBytes(o.i32(0x400)), o.u8(LAST) == SECOND)
     }
 
     fun to565(c: Int) = ((c shr 19 and 31) shl 11) or ((c shr 10 and 63) shl 5) or (c shr 3 and 31)
@@ -133,7 +139,10 @@ object FaceFile {
     /** The packets for a face, only if it has exactly the layout this watch is known to accept. Anything else throws. */
     fun checked(file: ByteArray): List<List<ByteArray>> {
         val raw = unpack(file)
-        require(raw.size in BASE + 1..MOST && build(read(raw)).contentEquals(raw)) { "Not a face for this watch" }
+        require(raw.size in BASE + 1..MOST) { "Not a face for this watch" }
+        val face = read(raw)
+        require(build(face).contentEquals(raw)) { "Not a face for this watch" }
+        require(!face.moving || MOVING_APPROVED) { "Moving faces are not approved" }
         return packets(file)
     }
 
@@ -204,12 +213,12 @@ object FaceFile {
     }
 
     /** Draws a face the way the watch should: background, then each layer from its own pictures. */
-    fun compose(d: Design, hour: Int, minute: Int, weekday: Int, day: Int): Pic {
+    fun compose(d: Design, hour: Int, minute: Int, weekday: Int, day: Int, second: Int): Pic {
         val out = d.background.rgb.copyOf()
         fun lay(p: Pic, x: Int, y: Int) { for (r in 0 until p.h) p.rgb.copyInto(out, (y + r) * W + x, r * p.w, (r + 1) * p.w) }
         fun two(set: List<Pic>, v: Int, s: Spot) { lay(set[v / 10], s.x, s.y); lay(set[v % 10], s.x + set[0].w, s.y) }
         two(d.symbols, hour, d.spots[0]); lay(d.symbols[10], d.spots[1].x, d.spots[1].y); two(d.symbols, minute, d.spots[2])
-        lay(d.weekdays[7 + weekday], d.spots[3].x, d.spots[3].y); two(d.small, day, d.spots[4])
+        lay(d.weekdays[7 + weekday], d.spots[3].x, d.spots[3].y); two(d.small, if (d.moving) second else day, d.spots[4])
         return Pic(W, H, out)
     }
 }

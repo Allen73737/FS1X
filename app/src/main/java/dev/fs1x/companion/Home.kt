@@ -106,6 +106,10 @@ private var weatherAt = 0L
                 Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Small("Focus"); Rolling("%d:%02d".format(left / 60, left % 60), TextStyle(fontSize = 46.sp, fontWeight = FontWeight(250), fontFeatureSettings = "tnum")) }; Quiet("Stop") { Focus.stop(c) } } }
             }
 
+            Store.workout?.let { w -> Tile(onClick = { go(3) }) { Head("${w.kind} in progress"); Small("Started at ${clock(w.since)}. Open Workout in Apps to finish it.") } }
+            if (Store.habits.isNotEmpty()) Tile { Head("Habits"); Store.habits.forEach { saved -> val h = saved.on(Store.day())
+                Row(verticalAlignment = Alignment.CenterVertically) { Ring(h.count / h.goal.toFloat(), Modifier.size(50.dp), 5.dp) { if (h.count >= h.goal) Glyph("spark", "Done", 20.dp, Cream) }; Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Text(h.name); Small("${h.count} of ${h.goal}") }; Round("plus", "Add one to ${h.name}") { Store.count(h, 1) } } } }
+
             val r = WatchLink.today; val steps = r?.steps
             Tile {
                 Text("Steps", color = Soft); Big(steps?.let { "%,d".format(it) } ?: "--")

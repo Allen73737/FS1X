@@ -62,12 +62,15 @@ import kotlin.math.roundToInt
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }
                     Tile {
-                        var made by remember { mutableStateOf<Pair<Face, Pair<ByteArray, Bitmap>>?>(null) }; var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
-                        Head("Full watch face"); Small("Builds this design as a real face file, with its own numbers, weekday and date. The picture is read back from the finished file. The time sits in one row near the top, where the watch expects it.")
-                        made?.takeIf { it.first == f }?.let { (_, m) ->
-                            Image(m.second.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21))
-                            Small("Built and checked, ${m.first.size / 1024} KB. " + if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
-                            if (Store.faceProved) Go("Send to watch", WatchLink.faceSent == null) { sure = m.first to false }
+                        var made by remember { mutableStateOf<Triple<Face, WatchLook, Pair<ByteArray, FaceFile.Design>>?>(null) }; var look by rememberSaveable { mutableStateOf(WatchLook.Tested) }; var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
+                        Head("Full watch face"); Small("Builds this design as a real face file. The picture is read back from the finished file.")
+                        Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == look) { look = l } } }; Small(look.about)
+                        made?.takeIf { it.first == f && it.second == look }?.let { (_, _, m) ->
+                            var frame by remember(m) { mutableStateOf<Bitmap?>(null) }; LaunchedEffect(m) { while (true) { frame = withContext(Dispatchers.Default) { FaceArt.shown(m.second, java.util.Calendar.getInstance()) }; delay(1000 - System.currentTimeMillis() % 1000) } }
+                            val locked = m.second.moving && !FaceFile.MOVING_APPROVED
+                            Box(Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21).background(Color.Black)) { frame?.let { Image(it.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.fillMaxSize()) } }
+                            Small("Built and checked, ${m.first.size / 1024} KB. " + if (locked) "Sending moving faces is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
+                            if (Store.faceProved && !locked) Go("Send to watch", WatchLink.faceSent == null) { sure = m.first to false }
                         }
                         if (why.isNotEmpty()) Small(why, Cream)
                         val view = androidx.compose.ui.platform.LocalView.current
@@ -77,7 +80,7 @@ import kotlin.math.roundToInt
                         if (!Store.faceProved && trial.exists()) Quiet("Send the test face", WatchLink.faceSent == null) { sure = trial.readBytes() to true }
                         sure?.let { (file, isTest) -> AlertDialog({ sure = null }, confirmButton = { TextButton({ sure = null; WatchLink.sendFace(file, isTest) }) { Text("Send") } }, dismissButton = { TextButton({ sure = null }) { Text("Cancel") } },
                             title = { Text("Send to your watch?") }, text = { Text("It replaces the downloaded face. Keep the watch next to the phone and this screen open for about a minute. If something goes wrong, FS1 X can’t repair the watch.") }) }
-                        Go("Build and preview", !busy) { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time) }; made = f to r } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock." } finally { busy = false } } }
+                        Go("Build and preview", !busy) { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look) }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock." } finally { busy = false } } }
                     }
                     Tile {
                         Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")

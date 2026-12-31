@@ -52,7 +52,8 @@ class AlarmReceiver : BroadcastReceiver() {
         if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
-        Store.removeReminder(id); Wrist.send(c, "Reminder", r.text, id)
+        if (r.daily) Store.repeatReminder(r) else Store.removeReminder(id)
+        Wrist.send(c, "Reminder", r.text, id)
     }
 }
 

@@ -132,8 +132,8 @@ Packing them again with the Java version's rules (lookup `(f >> 12) ^ f`, 16 pla
 Lotus, sent by FS1 X at 23:23 on 30 December 2026, was reported as installed, but the owner did not see it. (Confirmed)
 It was packed by an older FS1 X packer and used other digit sizes and places.
 A second Lotus, sent at 00:38 on 31 December 2026 with Fastrack's packing, digit sizes and places, had the same result. So those two were not the whole cause. (Confirmed)
-No face from FS1 X has been seen on the watch yet. The test face looked the same as the one already there, so it proved nothing.
 A second Fastrack face, recorded on 31 December 2026, showed a likely cause: the check at 0x74E depends on the creation time, and FS1 X always wrote the value from the first face. (Matched)
+With that corrected, the owner reported on 31 December 2026 that faces sent from FS1 X work on the watch. (Confirmed, with the tested sizes and places)
 In the recording, the watch counts to 80 while blocks arrive and from 80 to 100 afterwards. Fastrack sends no other face command after the last block. (Seen)
 
 Without Fastrack running, the watch closed the link after 60 seconds, status 19. (Seen once)
@@ -176,9 +176,7 @@ What a layer can show, from the app: 0 year, 1 month, 2 day, 3 hour, 4 minute, 5
 Only 2, 3, 4, 7 and 255 have been seen working on this watch.
 
 There is no checksum inside the face file. `FaceFile.kt` rebuilds the recorded face with all 762168 bytes the same.
-Still unknown: whether the watch checks a face before using it.
-`FaceFile.packets` makes the same 707 Bluetooth packets that Fastrack sent for the recorded face, byte for byte. It is not connected to the radio.
-FS1 X has never sent a face file. Sending one needs the owner's yes first.
+`FaceFile.packets` makes the same 707 Bluetooth packets that Fastrack sent for the recorded face, byte for byte.
 
 ## Commands found in the Fastrack app
 
@@ -292,4 +290,7 @@ Nothing here has been sent to the watch.
 - So a video face made by that code must not be sent to this watch.
 - The layer list has a value for seconds (5). If the watch redraws that layer every second, ten small pictures used as its digits would move once a second. (Guess)
 - To stay within the size of the face the watch is known to accept, those pictures can be about 38x38 with slightly smaller weekdays, and the day of the month has to go. (Calculated)
-- `FaceFile.checked` refuses such a file today. Allowing it needs the owner's yes, and first a still face from FS1 X has to be seen on the watch.
+- The app can now build such a face ("Moving" in Studio). In the settings, one byte differs from the accepted layout: 0x716 is 05 (seconds) instead of 02 (day of the month). (Calculated, tested on the laptop)
+- The ten "digits" are 54x54 pictures of one full turn. The right one moves every second, the left one every ten seconds. The weekday is an 8x8 blank in the corner. The file stays within the accepted size.
+- `FaceFile.checked` refuses it while `MOVING_APPROVED` is false. Only the owner's clear yes changes that.
+- "My layout" in Studio uses other picture sizes and places, within the accepted size. `FaceFile.checked` already allows these. Not seen on the watch yet.

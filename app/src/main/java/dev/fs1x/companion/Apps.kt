@@ -53,7 +53,7 @@ private class Opening(private val part: Float, private val from: Offset) : Shape
 }
 private class Entry(val name: String, val icon: String)
 private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), Entry("Focus", "moon"), Entry("Briefing", "cal"), Entry("Translator", "globe"), Entry("AI Eyes", "eye"),
-    Entry("Clock", "time"), Entry("Music", "note"), Entry("Breathe", "wave"), Entry("Trends", "step"), Entry("Calculator", "calc"), Entry("Wallpapers", "sun"))
+    Entry("Clock", "time"), Entry("Music", "note"), Entry("Breathe", "wave"), Entry("Trends", "step"), Entry("Workout", "run"), Entry("Habits", "rings"), Entry("Calculator", "calc"), Entry("Wallpapers", "sun"))
 
 @Composable fun AppsScreen(assistant: () -> Unit) {
     var open by rememberSaveable { mutableStateOf("") }; var shown by rememberSaveable { mutableStateOf("") }; val part = remember { Animatable(if (open.isEmpty()) 0f else 1f) }
@@ -74,7 +74,7 @@ private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), 
                             .then(if (ai) Modifier.background(Brush.linearGradient(listOf(Aqua, Cream, Coral))) else Modifier), Alignment.Center) { Glyph(e.icon, e.name, 36.dp, if (ai) Deep else Cream) }
                         Text(e.name, Modifier.padding(top = 8.dp), style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                     }
-                } } }
+                }; repeat(3 - row.size) { Spacer(Modifier.weight(1f)) } } }
             }
         }
         if (shown.isNotEmpty()) {
@@ -83,7 +83,7 @@ private val ENTRIES = listOf(Entry("Notes", "pen"), Entry("Reminders", "bell"), 
                 val back: @Composable () -> Unit = { Round("close", "Close") { open = "" } }
                 when (shown) {
                     "Notes" -> NotesTool(back, assistant); "Reminders" -> RemindersTool(back); "Focus" -> FocusTool(back); "Briefing" -> BriefingTool(back); "Translator" -> TranslateTool(back); "AI Eyes" -> EyesTool(back)
-                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Calculator" -> CalcTool(back); "Wallpapers" -> WallpaperTool(back)
+                    "Clock" -> ClockTool(back); "Music" -> MusicTool(back); "Breathe" -> BreatheTool(back); "Trends" -> TrendsTool(back); "Workout" -> WorkoutTool(back); "Habits" -> HabitsTool(back); "Calculator" -> CalcTool(back); "Wallpapers" -> WallpaperTool(back)
                 }
             }
         }
@@ -126,6 +126,7 @@ private const val TIMER = "Timer finished"
                 Small("Ends at ${clock(timer.at)}. It also runs when FS1 X is closed."); Quiet("Cancel timer") { Store.removeReminder(timer.id) }
             }
         }
+        WorldClock(now)
         if (!Alarms.exact(c)) Small("Android may finish the timer a few minutes late unless you allow exact alarms. You can do that in Reminders.")
     }
 }
