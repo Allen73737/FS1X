@@ -7,12 +7,19 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 data class Note(val id: Long, val text: String)
-data class Reminder(val id: Int, val text: String, val at: Long, val daily: Boolean = false) {
-    /** The same time on the next day that is still to come. */
-    fun next(now: Long): Long = java.util.Calendar.getInstance().apply { timeInMillis = at; do add(java.util.Calendar.DAY_OF_YEAR, 1) while (timeInMillis <= now) }.timeInMillis
+/** [days] are the weekdays a repeating one rings on, 1 for Monday. Empty means every day. */
+data class Reminder(val id: Int, val text: String, val at: Long, val daily: Boolean = false, val days: Set<Int> = emptySet()) {
+    private fun suits(t: Long) = days.isEmpty() || local(t).dayOfWeek.value in days
+    /** The same time on the next day that is still to come and that it rings on. */
+    fun next(now: Long): Long = java.util.Calendar.getInstance().apply { timeInMillis = at; do add(java.util.Calendar.DAY_OF_YEAR, 1) while (timeInMillis <= now || !suits(timeInMillis)) }.timeInMillis
+    /** Moves the first ring to a day it rings on. */
+    fun fit() = if (!daily || suits(at)) this else copy(at = next(at))
 }
-/** Something counted each day. [streak] is the run of finished days before [day]. Days are counted from 1970. */
-data class Habit(val id: Long, val name: String, val goal: Int, val day: Long, val count: Int = 0, val streak: Int = 0) {
+fun daysText(days: Set<Int>) = when (days) { emptySet<Int>(), (1..7).toSet() -> "Every day"; (1..5).toSet() -> "Every weekday"; setOf(6, 7) -> "At weekends"; else -> days.sorted().joinToString(", ") { dayName(it) } }
+/** Something counted each day. [streak] is the run of finished days before [day], and [done] the days its goal was reached. Days are counted from 1970. */
+data class Habit(val id: Long, val name: String, val goal: Int, val day: Long, val count: Int = 0, val streak: Int = 0, val done: List<Long> = emptyList()) {
+    /** Counts up or down on [today], and keeps in [done] whether the goal was reached. */
+    fun step(by: Int, today: Long): Habit { val n = on(today); val c = (n.count + by).coerceIn(0, 999); return n.copy(count = c, done = (n.done - today + if (c >= goal) listOf(today) else emptyList()).takeLast(120)) }
     fun on(today: Long) = if (today == day) this else copy(day = today, count = 0, streak = if (today == day + 1 && count >= goal) streak + 1 else 0)
     val run get() = streak + if (count >= goal) 1 else 0
 }
@@ -117,8 +124,8 @@ object Store {
     }
     private fun read() {
         notes.fill("notes") { Note(it.getLong("id"), it.getString("text")) }
-        reminders.fill("reminders") { Reminder(it.getInt("id"), it.getString("text"), it.getLong("at"), it.optBoolean("daily")) }
-        habits.fill("habits") { Habit(it.getLong("id"), it.getString("name"), it.getInt("goal").coerceIn(1, 30), it.getLong("day"), it.getInt("count"), it.getInt("streak")) }
+        reminders.fill("reminders") { Reminder(it.getInt("id"), it.getString("text"), it.getLong("at"), it.optBoolean("daily"), it.optJSONArray("days")?.let { a -> (0 until a.length()).map { i -> a.getInt(i).also { d -> require(d in 1..7) } }.toSet() }.orEmpty()) }
+        habits.fill("habits") { Habit(it.getLong("id"), it.getString("name"), it.getInt("goal").coerceIn(1, 30), it.getLong("day"), it.getInt("count"), it.getInt("streak"), it.optJSONArray("done")?.let { a -> (0 until a.length()).map(a::getLong) }.orEmpty()) }
         workouts.fill("workouts", ::workout); workout = try { p.getString("workout", null)?.let { workout(JSONObject(it)) } } catch (e: Exception) { null }
         minis.fill("minis") { MiniApp.clean(it)!! }; zones.fill("zones") { it.getString("id") }
         tasks.fill("tasks") { Task(it.getLong("id"), it.getString("list"), it.getString("text"), it.optBoolean("done")) }
@@ -197,22 +204,22 @@ object Store {
     fun setNote(n: Note, text: String) { val i = notes.indexOfFirst { it.id == n.id }; if (i >= 0 && text.isNotBlank()) { notes[i] = n.copy(text = text.trim()); saveNotes() } }
     fun removeNote(n: Note) { notes.remove(n); saveNotes() }
     private fun saveNotes() = put("notes", notes.map { JSONObject().put("id", it.id).put("text", it.text) })
-    fun addReminder(t: String, at: Long, daily: Boolean = false): Reminder {
-        val r = Reminder((reminders.maxOfOrNull { it.id } ?: 99) + 1, t.trim(), at, daily)
+    fun addReminder(t: String, at: Long, daily: Boolean = false, days: Set<Int> = emptySet()): Reminder {
+        val r = Reminder((reminders.maxOfOrNull { it.id } ?: 99) + 1, t.trim(), at, daily, days).fit()
         reminders.add(r); reminders.sortBy { it.at }; saveReminders(); Alarms.set(app, r); return r
     }
     fun removeReminder(id: Int) { reminders.removeAll { it.id == id }; saveReminders(); Alarms.cancel(app, id) }
     /** Puts a daily reminder on its next day. */
     fun repeatReminder(r: Reminder) { val n = r.copy(at = r.next(System.currentTimeMillis())); reminders.removeAll { it.id == r.id }; reminders.add(n); reminders.sortBy { it.at }; saveReminders(); Alarms.set(app, n) }
-    private fun saveReminders() = put("reminders", reminders.map { JSONObject().put("id", it.id).put("text", it.text).put("at", it.at).put("daily", it.daily) })
+    private fun saveReminders() = put("reminders", reminders.map { JSONObject().put("id", it.id).put("text", it.text).put("at", it.at).put("daily", it.daily).put("days", JSONArray(it.days.sorted())) })
     fun addSummary(s: Summary) { summaries.add(0, s); while (summaries.size > 60) summaries.removeAt(summaries.lastIndex); saveSummaries() }
     fun clearSummaries() { summaries.clear(); saveSummaries() }
     private fun saveSummaries() = put("summaries", summaries.map { JSONObject().put("app", it.app).put("who", it.who).put("text", it.text).put("at", it.at) })
     fun day(): Long = java.time.LocalDate.now().toEpochDay()
     fun addHabit(name: String, goal: Int) { habits.add(Habit(System.currentTimeMillis(), name.trim(), goal, day())); saveHabits() }
-    fun count(h: Habit, by: Int) { val i = habits.indexOfFirst { it.id == h.id }; if (i < 0) return; val n = habits[i].on(day()); habits[i] = n.copy(count = (n.count + by).coerceIn(0, 999)); saveHabits() }
+    fun count(h: Habit, by: Int) { val i = habits.indexOfFirst { it.id == h.id }; if (i < 0) return; habits[i] = habits[i].step(by, day()); saveHabits() }
     fun removeHabit(h: Habit) { habits.removeAll { it.id == h.id }; saveHabits() }
-    private fun saveHabits() = put("habits", habits.map { JSONObject().put("id", it.id).put("name", it.name).put("goal", it.goal).put("day", it.day).put("count", it.count).put("streak", it.streak) })
+    private fun saveHabits() = put("habits", habits.map { JSONObject().put("id", it.id).put("name", it.name).put("goal", it.goal).put("day", it.day).put("count", it.count).put("streak", it.streak).put("done", JSONArray(it.done)) })
     private fun workout(j: JSONObject) = Workout(j.getString("kind"), j.getLong("since"), j.optInt("seconds"), if (j.has("steps")) j.getInt("steps") else null)
     private fun Workout.json() = JSONObject().put("kind", kind).put("since", since).put("seconds", seconds).also { if (steps != null) it.put("steps", steps) }
     fun train(w: Workout?) { workout = w; p.edit().putString("workout", w?.json()?.toString()).apply() }

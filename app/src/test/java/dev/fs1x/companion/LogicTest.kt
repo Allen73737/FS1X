@@ -321,6 +321,20 @@ class LogicTest {
 
     @Test fun theLockForgivesAShortAbsence() { assertTrue(Gate.stale(0, 5)); assertFalse(Gate.stale(1000, 20_000)); assertTrue(Gate.stale(1000, 40_000)) }
 
+    @Test fun remindersKeepToTheirWeekdays() {
+        fun at(d: Int, h: Int) = millis(java.time.LocalDateTime.of(2027, 1, d, h, 0)) // 1 January 2027 is a Friday
+        val r = Reminder(1, "x", at(1, 20), true, (1..5).toSet()); assertEquals(r, r.fit()); assertEquals(at(4, 20), r.next(at(1, 20))); assertEquals(at(3, 20), Reminder(1, "x", at(1, 20), true, setOf(7)).fit().at)
+        assertEquals(at(9, 20), Reminder(1, "x", at(1, 20), true, setOf(6)).next(at(2, 20))); assertEquals("Every weekday", daysText((1..5).toSet())); assertEquals("Every day", daysText(emptySet()))
+        val now = Calendar.getInstance().apply { timeInMillis = at(2, 12) }
+        assertEquals(Quick.Repeat("study", at(4, 20), (1..5).toSet()), Quick.parse("Remind me every weekday at 8 pm to study", now)); assertEquals(Quick.Repeat("call mum", at(3, 18), setOf(7)), Quick.parse("remind me to call mum every Sunday at 6 pm", now)); assertEquals(Quick.Repeat("drink water", at(2, 21), emptySet()), Quick.parse("remind me to drink water every day at 9:00 pm", now))
+        assertEquals(Quick.Remind("study", at(2, 20)), Quick.parse("remind me to study at 8 pm", now))
+    }
+
+    @Test fun habitsRememberTheirDays() {
+        val h = Habit(1, "Water", 2, 100).step(1, 100); assertTrue(h.done.isEmpty()); val full = h.step(1, 100); assertEquals(listOf(100L), full.done); assertEquals(listOf(100L), full.step(1, 100).done)
+        assertTrue(full.step(-1, 100).done.isEmpty()); assertEquals(listOf(100L, 101L), full.step(2, 101).done); assertEquals(1, full.step(2, 101).streak)
+    }
+
     @Test fun quietHoursCrossMidnight() {
         assertTrue(within(23 * 60, 1320, 420)); assertTrue(within(0, 1320, 420)); assertFalse(within(420, 1320, 420)); assertFalse(within(720, 1320, 420)); assertTrue(within(600, 540, 660)); assertFalse(within(660, 540, 660)); assertFalse(within(5, 60, 60))
         val now = Calendar.getInstance().apply { set(2026, Calendar.DECEMBER, 31, 7, 30, 0); set(Calendar.MILLISECOND, 0) }

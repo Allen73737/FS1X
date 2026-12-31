@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -136,7 +137,7 @@ object Finder {
     val k = remember { Animatable(0f) }; LaunchedEffect(Unit) { k.animateTo(1f, spring(.8f, 300f)) }
     BackHandler { close() }
     Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = .72f * k.value.coerceIn(0f, 1f))).clickable(remember { MutableInteractionSource() }, null, onClickLabel = "Close") { close() }, Alignment.BottomCenter) {
-        Column(Modifier.offset(y = 400.dp * (1 - k.value)).fillMaxWidth().clip(RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)).background(Panel).clickable(remember { MutableInteractionSource() }, null) { }.navigationBarsPadding().padding(24.dp), Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.graphicsLayer { translationY = 400.dp.toPx() * (1 - k.value) }.fillMaxWidth().clip(RoundedCornerShape(topStart = 38.dp, topEnd = 38.dp)).background(Panel).clickable(remember { MutableInteractionSource() }, null) { }.navigationBarsPadding().padding(24.dp), Arrangement.spacedBy(14.dp)) {
             Text(if (short.isEmpty()) "Shared with FS1 X" else "In short", style = MaterialTheme.typography.headlineMedium)
             Text(best, Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState()))
             Wrap {

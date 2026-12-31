@@ -1,12 +1,17 @@
 package dev.fs1x.companion
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -66,6 +71,8 @@ val WORKOUTS = listOf("Walk", "Run", "Cycle", "Gym", "Yoga", "Sport")
                 Column(Modifier.weight(1f).padding(horizontal = 16.dp)) { Text(h.name, style = MaterialTheme.typography.titleLarge); Small(if (h.count >= h.goal) "Done for today" else "${h.goal - h.count} to go"); if (h.run > 1) Small("${h.run} days in a row", Cream) }
                 Round("plus", "Add one to ${h.name}") { Store.count(h, 1) }
             }
+            // Four weeks, oldest first. Days before the habit began simply stay dark.
+            Row(Modifier.fillMaxWidth().semantics(true) { contentDescription = "Done on ${h.done.count { it > day - 28 }} of the last 28 days" }, Arrangement.spacedBy(3.dp)) { (27L downTo 0L).forEach { n -> Box(Modifier.weight(1f).height(18.dp).clip(RoundedCornerShape(5.dp)).background(if (day - n in h.done) Cream else Field)) } }
             Row { TextButton({ Store.count(h, -1) }, enabled = h.count > 0) { Text("Take one off") }; Spacer(Modifier.weight(1f)); IconButton({ Store.removeHabit(h) }) { Glyph("bin", "Delete ${h.name}") } }
         } }
         Tile {

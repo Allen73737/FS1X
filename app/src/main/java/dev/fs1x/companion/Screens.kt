@@ -125,18 +125,18 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
     }
 }
 @Composable fun RemindersTool(back: @Composable () -> Unit) {
-    val c = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }; var daily by rememberSaveable { mutableStateOf(false) }
-    fun add(at: Long) { if (!Wrist.allowed(c)) c.toast("Allow notifications in Settings, or the reminder can’t appear"); Store.addReminder(text, at, daily); text = "" }
+    val c = LocalContext.current; var text by rememberSaveable { mutableStateOf("") }; var daily by rememberSaveable { mutableStateOf(false) }; var days by rememberSaveable { mutableStateOf(listOf<Int>()) }
+    fun add(at: Long) { if (!Wrist.allowed(c)) c.toast("Allow notifications in Settings, or the reminder can’t appear"); Store.addReminder(text, at, daily, if (daily) days.toSet() else emptySet()); text = "" }
     Page("Reminders", action = back) {
         Input(text, "Remind me to") { text = it }
-        Tile { Toggle("Every day", "Repeats at the same time until you delete it.", daily) { daily = it } }
+        Tile { Toggle("Repeat", "At the same time, until you delete it.", daily) { daily = it }; if (daily) { Wrap { (1..7).forEach { d -> Choice(dayName(d), d in days) { days = if (d in days) days - d else days + d } } }; Small(daysText(days.toSet())) } }
         Wrap {
             listOf(10 to "10 min", 30 to "30 min", 60 to "1 hour").forEach { (m, n) -> Go(n, text.isNotBlank()) { add(System.currentTimeMillis() + m * 60_000L) } }
             Quiet("Pick a time", text.isNotBlank()) { val n = Calendar.getInstance(); TimePickerDialog(c, { _, h, m -> val t = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, h); set(Calendar.MINUTE, m); set(Calendar.SECOND, 0) }; if (t.timeInMillis <= System.currentTimeMillis()) t.add(Calendar.DAY_OF_YEAR, 1); add(t.timeInMillis) }, n.get(Calendar.HOUR_OF_DAY), n.get(Calendar.MINUTE), DateFormat.is24HourFormat(c)).show() }
         }
         if (!Alarms.exact(c)) Tile { Small("Android may deliver reminders a few minutes late unless you allow exact alarms."); if (Build.VERSION.SDK_INT >= 31) Quiet("Allow exact alarms") { c.open(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:" + c.packageName))) } }
         if (Store.reminders.isEmpty()) Small("No reminders set.")
-        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(if (r.daily) "Every day, ${clock(r.at)}" else dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Glyph("bin", "Delete reminder") } } } }
+        Store.reminders.forEach { r -> Tile { Row(verticalAlignment = Alignment.CenterVertically) { Column(Modifier.weight(1f)) { Text(r.text); Small(if (r.daily) "${daysText(r.days)}, ${clock(r.at)}" else dayClock(r.at)) }; IconButton({ Store.removeReminder(r.id) }) { Glyph("bin", "Delete reminder") } } } }
     }
 }
 @Composable fun FocusTool(back: @Composable () -> Unit) {

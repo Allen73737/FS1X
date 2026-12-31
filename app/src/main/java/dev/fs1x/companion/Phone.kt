@@ -22,18 +22,21 @@ object Wrist {
     private const val CHANNEL = "wrist"
     fun channel(c: Context) = c.getSystemService(NotificationManager::class.java)
         .createNotificationChannel(NotificationChannel(CHANNEL, "Sent to your wrist", NotificationManager.IMPORTANCE_HIGH))
+    /** A button on a reminder. With [text] it rings again in ten minutes; without, it only clears the notification. */
+    private fun later(c: Context, id: Int, text: String?) = PendingIntent.getBroadcast(c, id * 2 + if (text == null) 1 else 0, Intent(c, AlarmReceiver::class.java).setAction("later").putExtra("id", id).putExtra("text", text), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun allowed(c: Context) = NotificationManagerCompat.from(c).areNotificationsEnabled()
-    fun send(c: Context, title: String, text: String, id: Int = (System.currentTimeMillis() % 1_000_000).toInt() + 1000): Boolean {
+    fun send(c: Context, title: String, text: String, id: Int = (System.currentTimeMillis() % 1_000_000).toInt() + 1000, snooze: Boolean = false): Boolean {
         if (Store.direct) WatchLink.notify(c, title, text)
-        return phone(c, title, text, id) || Store.direct
+        return phone(c, title, text, id, snooze) || Store.direct
     }
     /** Only on the phone. Fastrack may still pass it on. */
-    fun phone(c: Context, title: String, text: String, id: Int): Boolean {
+    fun phone(c: Context, title: String, text: String, id: Int, snooze: Boolean = false): Boolean {
         if (!allowed(c)) return false
         val open = PendingIntent.getActivity(c, 0, Intent(c, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         c.getSystemService(NotificationManager::class.java).notify(id, Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_note)
             .setContentTitle(title).setContentText(text).setStyle(Notification.BigTextStyle().bigText(text))
-            .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
+            .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true)
+            .apply { if (snooze) { addAction(Notification.Action.Builder(null, "10 min later", later(c, id, text)).build()); addAction(Notification.Action.Builder(null, "Done", later(c, id, null)).build()) } }.build())
         return true
     }
 }
@@ -55,6 +58,7 @@ object Alarms {
 class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         val id = i.getIntExtra("id", 0)
+        if (i.action == "later") { c.getSystemService(NotificationManager::class.java).cancel(id); i.getStringExtra("text")?.let { Store.addReminder(it, System.currentTimeMillis() + 10 * 60_000) }; return }
         if (id == Alarms.MORNING_ID) {
             Morning.set(c); if (!Store.morningOn) return
             val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Morning.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }
@@ -66,7 +70,7 @@ class AlarmReceiver : BroadcastReceiver() {
         if (id in Nudges.IDS) { Nudges.ring(c, id); return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
         if (r.daily) Store.repeatReminder(r) else Store.removeReminder(id)
-        Wrist.send(c, "Reminder", r.text, id)
+        Wrist.send(c, "Reminder", r.text, id, snooze = true)
     }
 }
 
@@ -162,6 +166,7 @@ class MessageListener : NotificationListenerService() {
 sealed class Quick {
     data class SaveNote(val text: String) : Quick()
     data class Remind(val text: String, val at: Long) : Quick()
+    data class Repeat(val text: String, val at: Long, val days: Set<Int>) : Quick()
     data class StartFocus(val minutes: Int) : Quick()
     data class Train(val kind: String) : Quick()
     data class Log(val habit: String) : Quick()
@@ -208,6 +213,13 @@ sealed class Quick {
             Regex("^log (?:a |one |my )?(.{2,24})$", RegexOption.IGNORE_CASE).find(s)?.let { return Log(it.groupValues[1]) }
             Regex("^(?:start )?(?:a )?(?:(?:focus|timer)(?: for)? (\\d{1,3})(?: ?min\\w*)?|(\\d{1,3})[- ]?min\\w* (?:focus|timer))$", RegexOption.IGNORE_CASE).find(s)?.let {
                 val m = it.groupValues.drop(1).first { g -> g.isNotEmpty() }.toInt(); if (m in 1..180) return StartFocus(m)
+            }
+            // "remind me every weekday at 8 pm to study" and "remind me to study every weekday at 8 pm"
+            val often = "every ?(day|weekday|weekend|monday|tuesday|wednesday|thursday|friday|saturday|sunday)"; val hour = "at (\\d{1,2}(?:[:.]\\d{2})? ?(?:[ap]\\.?m\\.?)?)"
+            (Regex("^remind me $often $hour (?:to )?(.+)$", RegexOption.IGNORE_CASE).find(s)?.destructured?.let { (d, h, t) -> Triple(d, h, t) } ?: Regex("^remind me (?:to )?(.+?) $often $hour$", RegexOption.IGNORE_CASE).find(s)?.destructured?.let { (t, d, h) -> Triple(d, h, t) })?.let { (d, h, t) ->
+                val at = (parse("remind me to x at ${h.trim()}", now) as? Remind)?.at ?: return null
+                val days = when (val w = d.lowercase()) { "day" -> emptySet(); "weekday" -> (1..5).toSet(); "weekend" -> setOf(6, 7); else -> setOf(java.time.DayOfWeek.valueOf(w.uppercase()).value) }
+                return Repeat(t.trim(), Reminder(0, t, at, true, days).fit().at, days)
             }
             Regex("^remind me (?:to )?(.+?) in (\\d{1,4}) ?(min\\w*|hours?|hrs?)$", RegexOption.IGNORE_CASE).find(s)?.let {
                 val (what, n, unit) = it.destructured
