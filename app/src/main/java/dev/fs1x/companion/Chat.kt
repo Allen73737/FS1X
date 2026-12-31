@@ -28,7 +28,7 @@ object Chat {
         messages.add(Msg(true, q))
         if (image == null) Quick.parse(q)?.let { return reply(act(c, it), "FS1 X") }
         val who = if (council && image == null) Provider.entries.filter { Ai.ready(it) } else listOf(Store.provider)
-        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders and focus timers work without one.", "FS1 X")
+        if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, focus timers, workouts and habits work without one.", "FS1 X")
         busy = true
         try {
             val history = messages.filter { it.from != "FS1 X" && it.from != "error" }.takeLast(if (council) 1 else 12)
@@ -41,6 +41,13 @@ object Chat {
     private fun act(c: Context, q: Quick): String = when (q) {
         is Quick.SaveNote -> { Store.addNote(q.text); "Saved to your notes." }
         is Quick.Remind -> { Store.addReminder(q.text, q.at); "I’ll remind you: ${q.text}, ${dayClock(q.at)}." }
+        is Quick.Train -> if (Store.workout != null) "A workout is already running. Say “finish my workout” to end it." else { startWorkout(q.kind); "${q.kind} started." }
+        Quick.EndTraining -> finishWorkout()?.let { "${it.kind} saved, ${(it.seconds / 60).let { m -> if (m == 1) "1 minute" else "$m minutes" }}" + (it.steps?.let { n -> " and %,d steps.".format(n) } ?: ".") } ?: "No workout is running."
+        is Quick.Log -> Store.habits.firstOrNull { it.name.equals(q.habit, true) }?.let { Store.count(it, 1); val h = Store.habits.first { x -> x.id == it.id }; "${h.name}: ${h.count} of ${h.goal} today." } ?: "You don’t have a habit called ${q.habit}. Add it under Apps, Habits."
+        Quick.FindWatch -> if (WatchLink.find()) "I asked your watch to call out." else "Your watch isn’t connected. Connect on Home first."
+        Quick.Light -> if (Torch.flip(c)) (if (Torch.on) "Torch on." else "Torch off.") else "The torch isn’t available right now."
+        Quick.Battery -> Store.battery?.let { "Your watch was at $it%, read ${dayClock(Store.batteryAt)}." } ?: "I haven’t read your watch’s battery yet. Connect on Home first."
+        Quick.Steps -> Store.days[java.time.LocalDate.now().toString()]?.let { "%,d steps today, up to the last time I read your watch.".format(it) } ?: "I haven’t read today’s steps yet. Connect on Home first."
         is Quick.StartFocus -> { Focus.start(c, q.minutes, false); "Focus timer started for ${q.minutes} minutes." }
     }
 }

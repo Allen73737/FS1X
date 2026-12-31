@@ -198,6 +198,22 @@ class LogicTest {
         assertFalse(FaceFile.MOVING_APPROVED); assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(FaceFile.pack(b)) }
     }
 
+    @Test fun smallAppsAreCleaned() {
+        val m = MiniApp.clean(JSONObject("""{"name":"  Gym bag and a very long name indeed ","blocks":[{"t":"count","label":"Sets","goal":-4,"step":0,"v":3},{"t":"run","label":"rm"},{"t":"check","items":["Shoes","",7,"Towel"],"on":[1,9]},{"t":"pick","items":["one"]},{"t":"timer","min":9999}]}"""), 5)!!
+        assertEquals(20, m.name.length); assertEquals(listOf("count", "check", "timer"), m.blocks.map { it.kind })
+        assertEquals(0, m.blocks[0].goal); assertEquals(1, m.blocks[0].step); assertEquals(listOf("Shoes", "Towel"), m.blocks[1].items); assertEquals(setOf(1), m.blocks[1].ticked); assertEquals(180, m.blocks[2].min)
+        assertEquals(m, MiniApp.clean(JSONObject(m.json().toString()))); assertTrue(m.fresh().blocks.all { it.count == 0 && it.ticked.isEmpty() })
+        for (bad in listOf("{}", """{"name":"x"}""", """{"name":"x","blocks":[]}""", """{"name":"","blocks":[{"t":"timer"}]}""")) assertNull(MiniApp.clean(JSONObject(bad)))
+        for (r in MiniApp.READY) assertEquals(r, MiniApp.clean(JSONObject(r.json().toString())))
+    }
+
+    @Test fun moreQuickCommands() {
+        assertEquals(Quick.FindWatch, Quick.parse("Find my watch")); assertEquals(Quick.FindWatch, Quick.parse("where's my watch?")); assertEquals(Quick.Light, Quick.parse("Torch on"))
+        assertEquals(Quick.Train("Walk"), Quick.parse("Start a walk")); assertEquals(Quick.Train("Run"), Quick.parse("start my run")); assertEquals(Quick.EndTraining, Quick.parse("finish my workout"))
+        assertEquals(Quick.Log("water"), Quick.parse("log water")); assertEquals(Quick.Steps, Quick.parse("How many steps today?")); assertEquals(Quick.Battery, Quick.parse("what's my watch battery?"))
+        for (no in listOf("how do I start a run club", "find my watch strap online", "steps to bake bread", "why is my watch battery low")) assertNull(no, Quick.parse(no))
+    }
+
     @Test fun habitsStartAgainEachDay() {
         val h = Habit(1, "Water", 2, 100, 2, 3)
         assertEquals(4, h.run); assertEquals(h, h.on(100)); assertEquals(Habit(1, "Water", 2, 101, 0, 4), h.on(101)); assertEquals(0, h.on(102).run); assertEquals(0, h.copy(count = 1).on(101).run)

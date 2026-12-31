@@ -8,7 +8,7 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 
 ## State
 
-- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio, clock, music controls, breathing, step trends, calculator, moving phone wallpaper, workouts, habits, world clock, daily reminders, home-screen widget, backup file.
+- `app/` is the FS1 X companion app (Kotlin, Jetpack Compose, package `dev.fs1x.companion`). Phone features: battery, AI summaries, assistant, notes, reminders, focus, briefing, translator, photo questions, face studio, clock, music controls, breathing, step trends, calculator, moving phone wallpaper, workouts, habits, world clock, daily reminders, home-screen widget, backup file, small apps made by AI (`Mini.kt`).
 - The interface follows the prototype: one living light behind every screen (`LivingLight` in `Design.kt`), black, coloured by the chosen face. Shared pieces are in `Design.kt`, the launcher and small apps in `Apps.kt`.
 - Faces sent from FS1 X work on the watch (owner, 31 December 2026). Moving faces can be built but not sent: `FaceFile.MOVING_APPROVED` needs the owner's yes.
 - The `AT+BDQ` pairing key is not approved. See "Staying connected" in the protocol notes.

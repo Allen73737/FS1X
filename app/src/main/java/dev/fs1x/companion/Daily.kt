@@ -18,6 +18,11 @@ import java.util.*
 /* Workout */
 private fun span(s: Int) = if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 private fun sameDay(a: Long, b: Long): Boolean { val f = SimpleDateFormat("yyyyMMdd", Locale.US); return f.format(Date(a)) == f.format(Date(b)) }
+/** Steps so far in the running workout, or null when the watch hasn't been read twice within one day. */
+private fun stepsIn(w: Workout): Int? { val seen = WatchLink.today?.steps; return if (w.steps != null && seen != null && seen >= w.steps && sameDay(w.since, WatchLink.todayAt)) seen - w.steps else null }
+fun startWorkout(kind: String) { Store.train(Workout(kind, System.currentTimeMillis())); if (WatchLink.state == Link.Ready) WatchLink.askBattery() }
+fun finishWorkout(): Workout? { val w = Store.workout ?: return null; return Workout(w.kind, w.since, ((System.currentTimeMillis() - w.since) / 1000).coerceAtLeast(0).toInt(), stepsIn(w)).also(Store::saveWorkout) }
+val WORKOUTS = listOf("Walk", "Run", "Cycle", "Gym", "Yoga", "Sport")
 @Composable fun WorkoutTool(back: @Composable () -> Unit) {
     val c = LocalContext.current; var kind by rememberSaveable { mutableStateOf("Walk") }; var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val w = Store.workout; val seen = WatchLink.today?.steps
@@ -25,12 +30,12 @@ private fun sameDay(a: Long, b: Long): Boolean { val f = SimpleDateFormat("yyyyM
     // The first reading after the start is where counting begins.
     LaunchedEffect(WatchLink.todayAt, w?.since) { if (w != null && w.steps == null && seen != null && WatchLink.todayAt >= w.since) Store.train(w.copy(steps = seen)) }
     // The watch starts again from zero at midnight, so steps count only within one day.
-    val done = if (w?.steps != null && seen != null && seen >= w.steps && sameDay(w.since, WatchLink.todayAt)) seen - w.steps else null
+    val done = w?.let(::stepsIn)
     Page("Workout", if (w == null) "Timed here, with steps from your watch" else w.kind, back) {
         if (w == null) {
-            Wrap { listOf("Walk", "Run", "Cycle", "Gym", "Yoga", "Sport").forEach { k -> Choice(k, k == kind) { kind = k } } }
+            Wrap { WORKOUTS.forEach { k -> Choice(k, k == kind) { kind = k } } }
             if (WatchLink.state != Link.Ready) Small("Your watch isn’t connected, so this will only time you. Connect on Home first to count steps.")
-            Go("Start $kind") { Store.train(Workout(kind, System.currentTimeMillis())); if (WatchLink.state == Link.Ready) WatchLink.askBattery() }
+            Go("Start $kind") { startWorkout(kind) }
             if (Store.workouts.isEmpty()) Small("Your workouts will be listed here.")
             Store.workouts.forEach { x -> Tile { Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text("${x.kind}, ${span(x.seconds)}", style = MaterialTheme.typography.titleLarge); Small(dayClock(x.since) + (x.steps?.let { ", %,d steps".format(it) } ?: "")) }
@@ -44,7 +49,7 @@ private fun sameDay(a: Long, b: Long): Boolean { val f = SimpleDateFormat("yyyyM
             }
             Tile { Small("Steps"); Big(done?.let { "%,d".format(it) } ?: "--"); Small(if (done != null) "Up to ${clock(WatchLink.todayAt)}, when FS1 X last read the watch" else "Waiting for two readings from your watch")
                 Quiet("Read the watch now", WatchLink.state == Link.Ready && WatchLink.faceSent == null) { WatchLink.askBattery() } }
-            Wrap { Go("Finish") { Store.saveWorkout(Workout(w.kind, w.since, s, done)); c.toast("Workout saved") }; Quiet("Discard") { Store.train(null) } }
+            Wrap { Go("Finish") { finishWorkout(); c.toast("Workout saved") }; Quiet("Discard") { Store.train(null) } }
             Small("The clock keeps counting if you leave the app.")
         }
     }

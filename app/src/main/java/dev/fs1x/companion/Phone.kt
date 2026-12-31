@@ -147,11 +147,26 @@ sealed class Quick {
     data class SaveNote(val text: String) : Quick()
     data class Remind(val text: String, val at: Long) : Quick()
     data class StartFocus(val minutes: Int) : Quick()
+    data class Train(val kind: String) : Quick()
+    data class Log(val habit: String) : Quick()
+    data object EndTraining : Quick()
+    data object FindWatch : Quick()
+    data object Light : Quick()
+    data object Battery : Quick()
+    data object Steps : Quick()
 
     companion object {
         fun parse(input: String, now: Calendar = Calendar.getInstance()): Quick? {
             val s = input.trim().trimEnd('.', '!')
             Regex("^(?:save (?:a )?note|note|remember)(?: that)?[:,]?\\s+(.+)", RegexOption.IGNORE_CASE).find(s)?.let { return SaveNote(it.groupValues[1]) }
+            val plain = s.trimEnd('?').lowercase()
+            if (Regex("(?:find|ring|where is|where's|where’s) my watch").matches(plain)) return FindWatch
+            if (Regex("(?:turn (?:on|off) the |turn the )?(?:torch|flashlight)(?: on| off)?").matches(plain)) return Light
+            if (Regex("(?:(?:what is|what's|what’s|how is) )?(?:my )?watch battery").matches(plain)) return Battery
+            if (Regex("(?:how many steps(?: today| have i (?:done|taken|walked)(?: today)?)?|my steps(?: today)?)").matches(plain)) return Steps
+            Regex("start (?:a |my |an? evening |a morning )?(?:new )?(walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matchEntire(plain)?.let { return Train(it.groupValues[1].replaceFirstChar(Char::uppercase)) }
+            if (Regex("(?:finish|stop|end) (?:my |the )?(?:workout|walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matches(plain)) return EndTraining
+            Regex("^log (?:a |one |my )?(.{2,24})$", RegexOption.IGNORE_CASE).find(s)?.let { return Log(it.groupValues[1]) }
             Regex("^(?:start )?(?:a )?(?:(?:focus|timer)(?: for)? (\\d{1,3})(?: ?min\\w*)?|(\\d{1,3})[- ]?min\\w* (?:focus|timer))$", RegexOption.IGNORE_CASE).find(s)?.let {
                 val m = it.groupValues.drop(1).first { g -> g.isNotEmpty() }.toInt(); if (m in 1..180) return StartFocus(m)
             }
