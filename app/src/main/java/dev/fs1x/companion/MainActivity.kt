@@ -56,8 +56,10 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
         i.getStringExtra("open")?.let { Route.app = it }
     }
-    override fun onStart() { super.onStart(); Gate.back(this); WatchLink.shown(this, true) }
-    override fun onStop() { WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
+    /** Joins the watch again when the owner turns Bluetooth back on. */
+    private val radio = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0) == android.bluetooth.BluetoothAdapter.STATE_ON) WatchLink.shown(c, true) } }
+    override fun onStart() { super.onStart(); Gate.back(this); WatchLink.shown(this, true); registerReceiver(radio, IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) }
+    override fun onStop() { unregisterReceiver(radio); WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
     fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
     override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.close(); super.onDestroy() }
 }

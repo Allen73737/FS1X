@@ -52,8 +52,8 @@ object FaceFile {
     /** How long each frame stays. The watch's own program accepts 200, 250, 500 and 1000. */
     const val FRAME_MS = 200
     const val MOST_FRAMES = 24
-    /** Faces with a moving background have not been approved by the owner yet, so [checked] refuses them. */
-    const val MOVING_APPROVED = false
+    /** The owner approved sending faces with a moving background on 1 January 2027, after seeing the preview, the new bytes and the risk. */
+    const val MOVING_APPROVED = true
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun ByteArray.put(at: Int, s: String) = hex(s).copyInto(this, at)

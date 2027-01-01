@@ -297,7 +297,7 @@ The owner does not want small moving extras. They want the ribbon itself to move
 
 ### A moving ribbon
 
-FS1 X can build this face ("Moving" in Studio). It has not been sent. The owner has to approve it first, so `FaceFile.MOVING_APPROVED` is false.
+FS1 X can build this face ("Moving" in Studio). The owner approved it on 1 January 2027 after seeing the preview, the new bytes and the risk. It was sent that day, and the watch reported it installed and still answered afterwards. The owner confirmed that it moves on the watch. They also found it small, centred and less smooth than in Studio.
 
 This comes from reading the watch's own program, version V1.18, for the 410x502 screen. The copy was already on the phone, left by the Fastrack app.
 It was only read. Never send it to the watch and never add it to git.
