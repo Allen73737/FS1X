@@ -89,6 +89,8 @@ data class Card(val id: Long, val deck: String, val front: String, val back: Str
 }
 object Cards {
     val GAPS = listOf(0, 1, 3, 7, 16, 35)
+    /** One of the cards known least well, those that are due first. */
+    fun ask(all: List<Card>, today: Long): Card? = (all.filter { it.due <= today }.ifEmpty { all }).let { l -> l.filter { it.box == l.minOf { c -> c.box } }.randomOrNull() }
     /** One card a line, "question = answer". Lines without both sides are left out. */
     fun lines(text: String): List<Pair<String, String>> = text.lines().mapNotNull { l -> val i = l.indexOf('='); if (i < 0) null else clean(l.substring(0, i), l.substring(i + 1)) }
     fun read(j: JSONObject?): List<Pair<String, String>> { val a = j?.optJSONArray("cards") ?: return emptyList(); return (0 until minOf(a.length(), 40)).mapNotNull { i -> a.optJSONObject(i)?.let { clean(it.optString("q"), it.optString("a")) } } }

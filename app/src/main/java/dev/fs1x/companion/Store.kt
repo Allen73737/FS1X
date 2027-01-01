@@ -60,6 +60,17 @@ object Store {
     val cards = mutableStateListOf<Card>()
     val spends = mutableStateListOf<Spend>()
     val nudges = mutableStateListOf<Nudge>()
+    val people = mutableStateListOf<Person>()
+    val missions = mutableStateListOf<Mission>()
+    /** What the coach may say. */
+    var tips by mutableStateOf(setOf<Tip>()); private set
+    /** Promises the owner has dealt with. */
+    var settled by mutableStateOf(setOf<String>()); private set
+    /** The message to themselves that is on its way, and when it comes. 0 is none. */
+    val wayOutAt get() = p.getLong("wayOutAt", 0)
+    val wayOutFrom get() = p.getString("wayOutFrom", "")!!
+    val wayOutText get() = p.getString("wayOutText", "")!!
+    fun wayOut(from: String, text: String, at: Long) = p.edit().putString("wayOutFrom", from.trim()).putString("wayOutText", text.trim()).putLong("wayOutAt", at).apply()
     /** Minutes of finished focus by day (yyyy-MM-dd). */
     var focusDays by mutableStateOf(mapOf<String, Int>()); private set
     /** How many minutes before a class to warn. 0 is off. */
@@ -137,6 +148,9 @@ object Store {
         cards.fill("cards") { Card(it.getLong("id"), it.getString("deck"), it.getString("front"), it.getString("back"), it.optInt("box").coerceIn(0, Cards.GAPS.lastIndex), it.optLong("due")) }
         spends.fill("spends") { Spend(it.getLong("id"), it.getLong("day"), it.getLong("amount"), it.getString("kind"), it.optString("note")) }
         nudges.fill("nudges") { Nudge(it.getInt("id").also { n -> require(n in Nudges.IDS) }, it.getString("text"), it.getInt("every").coerceIn(5, 1439), it.getInt("from").coerceIn(0, 1439), it.getInt("to").coerceIn(0, 1439), it.optBoolean("on", true)) }
+        people.fill("people") { Person(it.getLong("id"), it.getString("name"), it.getJSONArray("facts").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { f -> f.getLong(0) to f.getString(1) } } }) }
+        missions.fill("missions") { Mission(it.getLong("id"), it.getString("name"), it.getInt("minutes").coerceIn(1, 180), it.optBoolean("silence"), it.optString("sound")) }
+        tips = tipsIn("tips"); settled = p.getStringSet("settled", emptySet())!!.toSet()
         lessonLead = p.getInt("lessonLead", 0); budget = p.getLong("budget", 0); sign = p.getString("sign", "₹")!!
         focusDays = numbers("focusDays"); locked = p.getBoolean("locked", false); hidden = p.getStringSet("hidden", emptySet())!!.toSet()
         board = p.getString("board", "")!!.split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 16 }.orEmpty(); boardScore = if (board.isEmpty()) 0 else p.getInt("boardScore", 0); best = p.getInt("best", 0)
@@ -260,6 +274,21 @@ object Store {
     fun setNudge(n: Nudge) { val i = nudges.indexOfFirst { it.id == n.id }; if (i >= 0) { nudges[i] = n; saveNudges(); Nudges.set(app, n) } }
     fun removeNudge(n: Nudge) { nudges.removeAll { it.id == n.id }; saveNudges(); Alarms.cancel(app, n.id) }
     private fun saveNudges() = put("nudges", nudges.map { JSONObject().put("id", it.id).put("text", it.text).put("every", it.every).put("from", it.from).put("to", it.to).put("on", it.on) })
+    fun addPerson(name: String): Long { val id = fresh(people.map { it.id }); people.add(Person(id, name.trim())); savePeople(); return id }
+    fun setPerson(x: Person) { val i = people.indexOfFirst { it.id == x.id }; if (i >= 0) { people[i] = x; savePeople() } }
+    fun removePerson(x: Person) { people.removeAll { it.id == x.id }; savePeople() }
+    private fun savePeople() = put("people", people.map { x -> JSONObject().put("id", x.id).put("name", x.name).put("facts", JSONArray(x.facts.map { JSONArray(listOf(it.first, it.second)) })) })
+    fun addMission(name: String, minutes: Int, silence: Boolean, sound: String) { missions.add(Mission(fresh(missions.map { it.id }), name.trim(), minutes, silence, sound)); saveMissions() }
+    fun removeMission(m: Mission) { missions.removeAll { it.id == m.id }; saveMissions() }
+    private fun saveMissions() = put("missions", missions.map { JSONObject().put("id", it.id).put("name", it.name).put("minutes", it.minutes).put("silence", it.silence).put("sound", it.sound) })
+    fun tip(t: Tip, on: Boolean) { tips = if (on) tips + t else tips - t; p.edit().putStringSet("tips", tips.map { it.name }.toSet()).apply(); Coach.set(app) }
+    /** When the coach looks next, and at what. */
+    var coachDue: Long get() = p.getLong("coachDue", 0); set(v) { p.edit().putLong("coachDue", v).apply() }
+    var coachWhat: Set<Tip> get() = tipsIn("coachWhat"); set(v) { p.edit().putStringSet("coachWhat", v.map { it.name }.toSet()).apply() }
+    /** The day rain was last announced. */
+    var rainTold: Long get() = p.getLong("rainTold", 0); set(v) { p.edit().putLong("rainTold", v).apply() }
+    private fun tipsIn(key: String) = p.getStringSet(key, emptySet())!!.mapNotNull { n -> Tip.entries.firstOrNull { it.name == n } }.toSet()
+    fun settle(key: String) { settled = settled + key; p.edit().putStringSet("settled", settled).apply() }
     fun zone(id: String) { if (!zones.remove(id)) zones.add(id); put("zones", zones.map { JSONObject().put("id", it) }) }
     fun toggleApp(pkg: String) { apps = if (pkg in apps) apps - pkg else apps + pkg; p.edit().putStringSet("apps", apps).apply() }
     private fun flag(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
@@ -268,7 +297,7 @@ object Store {
     fun keepLink(v: Boolean) { keepLink = v; flag("keepLink", v) }
     fun direct(v: Boolean) { direct = v; flag("direct", v) }
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
-    fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v) }
+    fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v); Coach.set(app) }
     fun speakReplies(v: Boolean) { spoken = v; flag("spoken", v) }
     fun setWeather(c: String, w: Sky) {
         city = c; weather = w.temp to w.words; weatherAt = System.currentTimeMillis(); place = w.place; sky = w
@@ -281,7 +310,7 @@ object Store {
         focusFrom = if (ends > 0) now else 0; focusEnds = ends; focusSilenced = silenced
         p.edit().putLong("focusFrom", focusFrom).putLong("focusEnds", ends).putBoolean("focusSilenced", silenced).apply()
     }
-    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges"); private val OBJECTS = listOf("days", "face", "focusDays")
+    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions"); private val OBJECTS = listOf("days", "face", "focusDays")
     /** Everything worth moving to another phone. Message summaries and AI keys are left out on purpose. */
     fun backup(): String = JSONObject().put("fs1x", 1).put("goal", goal).put("budget", budget).put("sign", sign).put("lessonLead", lessonLead).also { j ->
         LISTS.forEach { k -> j.put(k, JSONArray(p.getString(k, "[]"))) }; OBJECTS.forEach { k -> j.put(k, JSONObject(p.getString(k, "{}")!!)) }
@@ -294,7 +323,7 @@ object Store {
         val old = backup(); val before = reminders.map { it.id } + nudges.map { it.id }
         fun write(l: Map<String, JSONArray>, o: Map<String, JSONObject>, g: Int) { p.edit().apply { l.forEach { (k, v) -> putString(k, v.toString()) }; o.forEach { (k, v) -> putString(k, v.toString()) }; putInt("goal", g.coerceIn(1000, 50_000)) }.apply(); read() }
         write(lists, objects, j.optInt("goal", 8000))
-        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size
+        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges, people, missions).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size
         if (!whole) { val o = JSONObject(old); write(LISTS.associateWith(o::getJSONArray), OBJECTS.associateWith(o::getJSONObject), o.getInt("goal")); return false }
         before.forEach { Alarms.cancel(app, it) }
         limit(j.optLong("budget").coerceAtLeast(0)); currency(j.optString("sign", "₹").take(3)); warnLessons(j.optInt("lessonLead").coerceIn(0, 60)); nudges.forEach { Nudges.set(app, it) }
@@ -303,7 +332,7 @@ object Store {
         reminders.clear(); reminders.addAll(next); saveReminders(); next.forEach { Alarms.set(app, it) }; HomeWidget.refresh(app); return true
     }
     fun wipe() {
-        (reminders.map { it.id } + nudges.map { it.id }).forEach { Alarms.cancel(app, it) }; Focus.stop(app)
-        p.edit().clear().apply(); Vault.clear(app); Chat.messages.clear(); read(); Morning.set(app); Lessons.set(app); HomeWidget.refresh(app)
+        (reminders.map { it.id } + nudges.map { it.id }).forEach { Alarms.cancel(app, it) }; Alarms.cancel(app, Alarms.WAY_OUT_ID); Focus.stop(app)
+        p.edit().clear().apply(); Vault.clear(app); Chat.messages.clear(); read(); Morning.set(app); Lessons.set(app); Coach.set(app); HomeWidget.refresh(app)
     }
 }

@@ -59,7 +59,7 @@ object Torch {
     }
 }
 
-val HOME_CARDS = listOf("Classes", "Habits", "Steps", "Heart, oxygen, sleep", "Weather", "Coming up", "Countdowns", "Lists")
+val HOME_CARDS = listOf("Right now", "Classes", "Habits", "Steps", "Heart, oxygen, sleep", "Weather", "Coming up", "Countdowns", "Lists")
 @Composable fun HomeScreen(settings: () -> Unit, go: (Int) -> Unit) {
     val c = LocalContext.current; val scope = rememberCoroutineScope()
     val allow = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) WatchLink.connect(c) else c.toast("FS1 X needs Nearby devices to reach your watch") }
@@ -76,6 +76,7 @@ val HOME_CARDS = listOf("Classes", "Habits", "Steps", "Heart, oxygen, sleep", "W
             Row(verticalAlignment = Alignment.CenterVertically) { Text("FS1 X", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge); Round("search", "Search") { Route.app = "Search" }; Spacer(Modifier.width(8.dp)); Round("set", "Settings", settings) }
             // The light flows in the space under the time. The clock drifts slower than the cards and fades as they rise over it.
             Box(Modifier.fillMaxWidth().height(410.dp).padding(top = 18.dp).graphicsLayer { translationY = scroll.value * .45f; alpha = 1f - (scroll.value / 700f).coerceIn(0f, 1f); val s = 1f - (scroll.value / 3200f).coerceIn(0f, .18f); scaleX = s; scaleY = s }, Alignment.TopCenter) { Clock() }
+            if ("Right now" !in Store.hidden) NowStack(events)
 
             Tile {
                 Row(verticalAlignment = Alignment.CenterVertically) {

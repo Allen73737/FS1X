@@ -250,6 +250,42 @@ class LogicTest {
         val half = FaceFile.compose(d, 6, 30, 0, 1); assertTrue(lit(half, 205, 410)); assertFalse(lit(half, 205, 90))
     }
 
+    @Test fun promisesAreFound() {
+        assertEquals(listOf("I'll send it tomorrow."), Promises.find("Nice to see you. I'll send it tomorrow. Bye!")); assertEquals(1, Promises.find("I’m going to call the bank on Friday").size)
+        for (no in listOf("Let me know when you are free.", "I will be there at five.", "Will you call me?", "She will send it tomorrow.", "")) assertTrue(no, Promises.find(no).isEmpty())
+        val friday = java.time.LocalDateTime.of(2027, 1, 1, 21, 0); fun on(t: String) = Promises.due(t, friday).toString()
+        assertEquals("2027-01-02T09:00", on("I'll send it")); assertEquals("2027-01-04T09:00", on("I'll call on Monday")); assertEquals("2027-01-08T09:00", on("I'll call on Friday")); assertEquals("2027-01-01T22:00", on("I'll call tonight"))
+    }
+    @Test fun theCoachKnowsWhatIsNext() {
+        fun at(h: Int, m: Int = 0, d: Int = 1) = java.time.LocalDateTime.of(2027, 1, d, h, m)
+        assertNull(Coach.next(emptySet(), listOf(at(15)), at(14)))
+        assertEquals(at(15) to setOf(Tip.Hour), Coach.next(setOf(Tip.Hour), emptyList(), at(14, 5))); assertEquals(at(15) to emptySet<Tip>(), Coach.next(setOf(Tip.Evening), emptyList(), at(14, 5)))
+        assertEquals(at(14, 20) to setOf(Tip.Plans), Coach.next(setOf(Tip.Plans, Tip.Hour), listOf(at(14, 30), at(14, 8)), at(14, 5))); assertEquals(at(18) to setOf(Tip.Hour, Tip.Steps, Tip.Plans), Coach.next(setOf(Tip.Hour, Tip.Steps, Tip.Plans), listOf(at(18, 10)), at(17, 30)))
+        assertEquals(at(21, 30) to setOf(Tip.Evening), Coach.next(setOf(Tip.Evening), emptyList(), at(21))); assertEquals(at(5, 0, 2) to emptySet<Tip>(), Coach.next(setOf(Tip.Hour), emptyList(), at(21, 40)))
+        assertEquals("Nothing recorded today. Nothing set for tomorrow.", Coach.evening(null, 0, 0, null)); assertEquals("25 min of focus, 1 habit done. Tomorrow starts with Maths at 9.", Coach.evening(null, 25, 1, "Maths at 9"))
+        assertEquals(Quick.Begin("study"), Quick.parse("Start my study mission"))
+    }
+    @Test fun rightNowShowsOnlyWhatIsTrue() {
+        val noon = java.time.LocalDateTime.of(2027, 1, 1, 12, 0); fun at(now: java.time.LocalDateTime, battery: Int? = null, steps: Int? = null, habits: List<Habit> = emptyList()) = Now.hints(now, emptyList(), listOf(noon.plusMinutes(5) to "Call", noon.plusHours(3) to "Later", noon.minusMinutes(5) to "Gone"), null, battery, habits, 0, 0, steps, 8000).map { it.title }
+        assertEquals(listOf("Call"), at(noon)); assertEquals(listOf("Call", "Charge your watch", "Nearly at your goal"), at(noon, 12, 7000)); assertEquals(listOf("Call"), at(noon, 60, 8000)); assertEquals(listOf("Call"), at(noon, null, 3000))
+        val open = listOf(Habit(1, "Read", 1, 0)); assertEquals(listOf("Call"), at(noon, habits = open)); assertEquals(listOf("Read"), at(noon.withHour(18), habits = open))
+    }
+    @Test fun questLevelsAddUp() {
+        assertEquals(Triple(1, 0, 100), Quests.level(0)); assertEquals(Triple(1, 99, 100), Quests.level(99)); assertEquals(Triple(2, 0, 150), Quests.level(100)); assertEquals(Triple(3, 5, 200), Quests.level(255))
+        val day = java.time.LocalDate.of(2027, 1, 1); val t = day.toEpochDay()
+        assertEquals(50 + 25 + 15 + 15, Quests.points(t, mapOf("2027-01-01" to 5000, "2026-01-01" to 9000), mapOf("2027-01-01" to 25), emptyList(), listOf(Habit(1, "Read", 1, t, 1, 0, listOf(t, t - 200))), listOf(Entry(t, 4, "Good"))))
+    }
+    @Test fun speechIsCutIntoCards() {
+        val text = "Good morning everyone. " + "This sentence is here to fill the card. ".repeat(6) + "word ".repeat(60); val cards = Prompt.cards(text)
+        assertTrue(cards.all { it.length <= 110 }); assertEquals(text.trim().split(Regex("\\s+")), cards.flatMap { it.split(' ') }); assertTrue(Prompt.cards("  \n ").isEmpty())
+        assertEquals(3, Prompt.seconds("Hello", 130)); assertEquals(60, Prompt.seconds(List(130) { "a" }.joinToString(" "), 130))
+    }
+    @Test fun yearArtShowsOnlyRecordedDays() { assertNull(YearArt.part(null, 8000, null, 0)); assertEquals(.6f, YearArt.part(8000, 8000, null, 0)!!, .001f); assertEquals(1f, YearArt.part(90_000, 8000, 300, 200)!!, 0f) }
+    @Test fun cardQuestionsPreferWeakDueCards() {
+        val a = Card(1, "D", "a", "x", 2, 5); val b = Card(2, "D", "b", "x", 0, 99); val c = Card(3, "D", "c", "x", 3, 5)
+        assertNull(Cards.ask(emptyList(), 10)); assertEquals(a, Cards.ask(listOf(a, b, c), 10)); assertEquals(b, Cards.ask(listOf(b), 10))
+    }
+
     @Test fun smallAppsAreCleaned() {
         val m = MiniApp.clean(JSONObject("""{"name":"  Gym bag and a very long name indeed ","blocks":[{"t":"count","label":"Sets","goal":-4,"step":0,"v":3},{"t":"run","label":"rm"},{"t":"check","items":["Shoes","",7,"Towel"],"on":[1,9]},{"t":"pick","items":["one"]},{"t":"timer","min":9999}]}"""), 5)!!
         assertEquals(20, m.name.length); assertEquals(listOf("count", "check", "timer"), m.blocks.map { it.kind })

@@ -45,6 +45,8 @@ object Alarms {
     const val FOCUS_ID = 1
     const val MORNING_ID = 2
     const val LESSON_ID = 3
+    const val WAY_OUT_ID = 5
+    const val COACH_ID = 6
     private fun intent(c: Context, id: Int) = PendingIntent.getBroadcast(c, id, Intent(c, AlarmReceiver::class.java).putExtra("id", id), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
     fun exact(c: Context) = Build.VERSION.SDK_INT < 31 || c.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
     fun set(c: Context, r: Reminder) = at(c, r.id, r.at)
@@ -64,10 +66,12 @@ class AlarmReceiver : BroadcastReceiver() {
             val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Morning.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }
             return
         }
+        if (id == Alarms.COACH_ID) { val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Coach.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }; return }
         if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
         if (id == Alarms.LESSON_ID) { Lessons.ring(c); return }
         if (id in Nudges.IDS) { Nudges.ring(c, id); return }
+        if (id == Alarms.WAY_OUT_ID) { if (Store.wayOutAt > 0) { Wrist.send(c, Store.wayOutFrom, Store.wayOutText, id); Store.wayOut("", "", 0) }; return }
         val r = Store.reminders.firstOrNull { it.id == id } ?: return
         if (r.daily) Store.repeatReminder(r) else Store.removeReminder(id)
         Wrist.send(c, "Reminder", r.text, id, snooze = true)
@@ -80,7 +84,7 @@ class BootReceiver : BroadcastReceiver() {
         if (i.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)) return
         Store.reminders.toList().forEach { Alarms.set(c, it) }
         if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
-        Morning.set(c); Lessons.set(c); Store.nudges.toList().forEach { Nudges.set(c, it) }
+        Store.wayOutAt.let { if (it > System.currentTimeMillis()) Alarms.at(c, Alarms.WAY_OUT_ID, it) }; Morning.set(c); Coach.set(c); Lessons.set(c); Store.nudges.toList().forEach { Nudges.set(c, it) }
     }
 }
 
@@ -171,6 +175,7 @@ sealed class Quick {
     data class Train(val kind: String) : Quick()
     data class Log(val habit: String) : Quick()
     data object EndTraining : Quick()
+    data class Begin(val mission: String) : Quick()
     data object FindWatch : Quick()
     data object Light : Quick()
     data object Battery : Quick()
@@ -209,6 +214,7 @@ sealed class Quick {
             if (Regex("(?:(?:what is|what's|what’s|when is|when's|when’s) )?(?:my |the )?next (?:class|lesson)").matches(plain)) return NextClass
             answer(plain)?.let { return Say(it) }
             Regex("start (?:a |my |an? evening |a morning )?(?:new )?(walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matchEntire(plain)?.let { return Train(it.groupValues[1].replaceFirstChar(Char::uppercase)) }
+            Regex("(?:start|begin) (?:my |the |a )?(.{2,24}) mission").matchEntire(plain)?.let { return Begin(it.groupValues[1]) }
             if (Regex("(?:finish|stop|end) (?:my |the )?(?:workout|walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matches(plain)) return EndTraining
             Regex("^log (?:a |one |my )?(.{2,24})$", RegexOption.IGNORE_CASE).find(s)?.let { return Log(it.groupValues[1]) }
             Regex("^(?:start )?(?:a )?(?:(?:focus|timer)(?: for)? (\\d{1,3})(?: ?min\\w*)?|(\\d{1,3})[- ]?min\\w* (?:focus|timer))$", RegexOption.IGNORE_CASE).find(s)?.let {

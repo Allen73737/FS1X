@@ -71,6 +71,8 @@ data class Nudge(val id: Int, val text: String, val every: Int, val from: Int, v
 object Nudges {
     /** Kept clear of the other alarms: reminders start at 100. */
     val IDS = 10..29
+    /** A nudge with this text asks a question from the owner's cards. */
+    const val CARD = "A flashcard question"
     fun next(n: Nudge, now: LocalDateTime): LocalDateTime {
         for (m in n.from..n.to step n.every) now.toLocalDate().atTime(m / 60, m % 60).let { if (it > now) return it }
         return now.toLocalDate().plusDays(1).atTime(n.from / 60, n.from % 60)
@@ -79,7 +81,8 @@ object Nudges {
     fun ring(c: Context, id: Int) {
         val n = Store.nudges.firstOrNull { it.id == id && it.on } ?: return; set(c, n); val now = LocalDateTime.now().let { it.hour * 60 + it.minute }
         // Android can hold an alarm back while the phone sleeps. One from the evening shouldn't ring at night.
-        if (now in n.from..n.to + 5) Wrist.send(c, "Nudge", n.text, id)
+        if (now !in n.from..n.to + 5) return
+        if (n.text != CARD) Wrist.send(c, "Nudge", n.text, id) else Cards.ask(Store.cards, Store.day())?.let { Wrist.send(c, it.deck, "${it.front}  The answer is in Flashcards.", id) }
     }
 }
 private fun every(m: Int) = if (m < 60) "$m minutes" else if (m == 60) "hour" else if (m % 60 == 0) "${m / 60} hours" else "${m / 60} h ${m % 60} min"
@@ -89,7 +92,7 @@ private fun every(m: Int) = if (m < 60) "$m minutes" else if (m == 60) "hour" el
         Store.nudges.forEach { n -> key(n.id) { Tile { Toggle(n.text, "Every ${every(n.every)}, ${minuteText(n.from)} to ${minuteText(n.to)}", n.on) { Store.setNudge(n.copy(on = it)) }
             Row(verticalAlignment = Alignment.CenterVertically) { Box(Modifier.weight(1f)) { if (n.on) Small("Next ${dayClock(millis(Nudges.next(n, LocalDateTime.now())))}") }; IconButton({ Store.removeNudge(n) }) { Glyph("bin", "Delete ${n.text}") } } } } }
         if (Store.nudges.size < Nudges.IDS.count()) Tile {
-            Head(if (Store.nudges.isEmpty()) "Add your first" else "Another one"); Wrap { listOf("Drink some water", "Stand up and stretch", "Rest your eyes", "Sit up straight").filter { t -> Store.nudges.none { it.text == t } }.forEach { t -> Quiet(t) { text = t } } }
+            Head(if (Store.nudges.isEmpty()) "Add your first" else "Another one"); Wrap { listOf("Drink some water", "Stand up and stretch", "Rest your eyes", "Sit up straight", Nudges.CARD).filter { t -> Store.nudges.none { it.text == t } }.forEach { t -> Quiet(t) { text = t } } }
             Input(text, "Message") { text = it.take(80) }; Wrap { listOf(30, 60, 90, 120, 180).forEach { m -> Choice("Every ${every(m)}", gap == m) { gap = m } } }
             Wrap { Quiet("From ${minuteText(from)}") { c.pickTime(from) { from = it } }; Quiet("Until ${minuteText(to)}") { c.pickTime(to) { to = it } } }; if (to <= from) Small("The end has to be later than the start.", Cream)
             Go("Add nudge", text.isNotBlank() && to > from) { if (!Wrist.allowed(c) && !Store.direct) c.toast("Allow notifications for FS1 X first, in Settings"); Store.addNudge(text, gap, from, to); text = "" }

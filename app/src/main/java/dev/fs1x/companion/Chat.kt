@@ -56,6 +56,7 @@ object Chat {
         is Quick.Remind -> { Store.addReminder(q.text, q.at); "I’ll remind you: ${q.text}, ${dayClock(q.at)}." }
         is Quick.Repeat -> { val r = Store.addReminder(q.text, q.at, true, q.days); "I’ll remind you: ${q.text}. ${daysText(q.days)} at ${clock(r.at)}, starting ${dayClock(r.at)}." }
         is Quick.Train -> if (Store.workout != null) "A workout is already running. Say “finish my workout” to end it." else { startWorkout(q.kind); "${q.kind} started." }
+        is Quick.Begin -> (Missions.READY + Store.missions).firstOrNull { it.name.equals(q.mission, true) }?.let { Missions.start(c, it); "${it.name} started, ${it.minutes} minutes." } ?: "You don’t have a mission called ${q.mission}. Add it under Apps, Missions."
         Quick.EndTraining -> finishWorkout()?.let { "${it.kind} saved, ${(it.seconds / 60).let { m -> if (m == 1) "1 minute" else "$m minutes" }}" + (it.steps?.let { n -> " and %,d steps.".format(n) } ?: ".") } ?: "No workout is running."
         is Quick.Log -> Store.habits.firstOrNull { it.name.equals(q.habit, true) }?.let { Store.count(it, 1); val h = Store.habits.first { x -> x.id == it.id }; "${h.name}: ${h.count} of ${h.goal} today." } ?: "You don’t have a habit called ${q.habit}. Add it under Apps, Habits."
         Quick.FindWatch -> if (WatchLink.find()) "I asked your watch to call out." else "Your watch isn’t connected. Connect on Home first."
