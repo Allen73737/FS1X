@@ -31,6 +31,16 @@ class LogicTest {
     @Test fun secretsNeverGoToAi() {
         assertTrue(MessageRules.private("Your OTP is 482913")); assertTrue(MessageRules.private("Use this verification code")); assertFalse(MessageRules.private("Dinner at 6, shopping after"))
     }
+    @Test fun wristRulesDecide() {
+        val always = WristRules.words("Mum, exam ,, mum\nC++"); assertEquals(listOf("Mum", "exam", "C++"), always); val never = WristRules.words("sale")
+        assertTrue(WristRules.passes("mum: big SALE", true, always, never)); assertFalse(WristRules.passes("Shop: big Sale!", false, always, never)); assertTrue(WristRules.passes("Ravi: for sales", false, always, never))
+        assertFalse(WristRules.passes("for example", true, always, never)); assertTrue(WristRules.passes("learn C++ now", true, always, never)); assertTrue(WristRules.passes("hello", false, emptyList(), emptyList())); assertFalse(WristRules.passes("hello", true, emptyList(), emptyList()))
+        assertTrue(WristRules.ringing("call", 1, false)); assertTrue(WristRules.ringing("call", 0, true)); assertFalse(WristRules.ringing("call", 2, true)); assertFalse(WristRules.ringing("call", 0, false)); assertFalse(WristRules.ringing("msg", 1, true)); assertFalse(WristRules.ringing(null, 1, true))
+    }
+    @Test fun photoNamesAreSafe() {
+        val f = Face(photo = "1767000000000", dim = .5f); assertEquals(f, Face.clean(f.json())); assertEquals("", Face.clean(JSONObject("""{"photo":"../../store"}""")).photo)
+        assertEquals("", Face.clean(JSONObject("""{"photo":""}"""), f).photo); assertEquals(f.photo, Face.clean(JSONObject("""{"lines":3}"""), f).photo); assertFalse(Face().json().has("photo")); assertEquals("", f.alwaysOn().photo)
+    }
     @Test fun aiReplies() {
         assertEquals("Hi", Ai.readReply("""{"choices":[{"message":{"content":"<think>hm</think>\nHi"}}]}""")); assertNull(Ai.readReply("""{"choices":[]}""")); assertNull(Ai.readReply("""{"choices":[{"message":{"content":null}}]}"""))
         assertEquals("Sea", Ai.json("Sure!\n```json\n{\"name\":\"Sea\"}\n```")!!.getString("name")); assertNull(Ai.json("no design"))
@@ -238,10 +248,15 @@ class LogicTest {
             assertEquals(n, back.hands.size); assertEquals(moving, back.moving); assertEquals(listOf(115, 172, 188).take(n), back.hands.map { it.pivot })
             val first = 0x40C + (if (moving) 7 else 6) * 0x30
             for (at in listOf(first, first + 8, first + 12, first + 16, first + 20, first + 28, first + 35)) { val bad = raw.clone(); bad[at] = (bad[at] + 2).toByte(); assertThrows("$at", RuntimeException::class.java) { FaceFile.proper(FaceFile.pack(bad)) } }
-            if (FaceFile.HANDS_APPROVED) assertTrue(FaceFile.checked(file).isNotEmpty()) else assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
+            if (moving && FaceFile.HANDS_APPROVED) assertTrue(FaceFile.checked(file).isNotEmpty()) else assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
         }
         for (bad in listOf(Triple(21, 122, 115), Triple(20, 230, 210), Triple(20, 122, 0), Triple(64, 122, 115))) assertThrows(IllegalArgumentException::class.java) { hand(bad.first, bad.second, bad.third) }
         assertThrows(IllegalArgumentException::class.java) { FaceFile.Hand(FaceFile.Pic(20, 122, IntArray(20 * 122) { -1 }), 115) }
+    }
+    @Test fun theBackgroundShowsThroughMovingBlack() {
+        val d = movingFace(); val red = 0xFFFF0000.toInt(); val black = 0xFF shl 24; fun whole(c: (Int) -> Int) = FaceFile.Pic(410, 502, IntArray(410 * 502, c))
+        val light = whole { if (it % 410 < 200) -1 else black }; val m = FaceFile.Design(d.preview, whole { red }, d.symbols, d.weekdays, d.small, d.spots, d.time, List(3) { light })
+        val p = FaceFile.compose(FaceFile.read(FaceFile.build(m)), 10, 9, 0, 1); assertEquals(-1, p.rgb[10]); assertEquals(FaceFile.to565(red), FaceFile.to565(p.rgb[405]))
     }
     @Test fun handsPointTheRightWay() {
         val d = handFace(2, true); fun lit(p: FaceFile.Pic, x: Int, y: Int) = p.rgb[y * 410 + x] and 0xFFFFFF == 0xFFFFFF

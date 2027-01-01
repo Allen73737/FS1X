@@ -54,6 +54,7 @@ import java.util.*
             if (!Store.direct) Toggle("Send summaries to my wrist", "As a notification that Fastrack can pass on. In Fastrack’s notification settings, turn on FS1 X.", Store.toWrist) { Store.wrist(it) }
             Wrap { Go("Choose apps (${Store.apps.size})") { picking = true }; Quiet("Send a test") { c.toWrist("FS1 X test", "If you can read this on your watch, summaries will work.") } }
         }
+        if (Store.direct) WristRulesTile()
         if (!access) Tile { Head("One permission needed"); Small("Allow notification access for FS1 X. If Android says it is restricted, open the app’s info page, tap the three dots and choose Allow restricted settings."); Go("Open notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }
         if (!Ai.ready()) Tile(onClick = settings) { Head("AI isn’t set up"); Small("Short messages still appear here. Long ones need an AI key.") }
         if (Store.summaries.isEmpty()) Small("Nothing yet. New messages from your chosen apps will appear here.")

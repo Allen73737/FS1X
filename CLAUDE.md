@@ -12,7 +12,9 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 - Alarm ids: 1 focus, 2 morning summary, 3 next class, 5 way out, 6 coach, 10 to 29 nudges, 100 and up reminders.
 - The interface follows the prototype: one living light behind every screen (`LivingLight` in `Design.kt`), black, coloured by the chosen face. Shared pieces are in `Design.kt`, the launcher and small apps in `Apps.kt`.
 - Faces sent from FS1 X work on the watch (owner, 31 December 2026). The owner does not want small moving extras, only the design's own light moving. FS1 X builds that as a loop of pictures ("Moving" in Studio). The owner approved sending it on 1 January 2027 (`FaceFile.MOVING_APPROVED`). The owner confirmed it moves, but found it small and wants analog and hybrid faces too.
-- Version 2.4 fills the watch screen, uses smaller steps and can build Analog and Hybrid faces. Faces with hands, and still faces with a compact background, are locked (`FaceFile.HANDS_APPROVED`) until the owner approves the preview and the bytes.
+- Version 2.4 fills the watch screen, uses smaller steps and can build Analog and Hybrid faces. The owner approved sending the moving analog Orbit face on 1 January 2027 (`FaceFile.HANDS_APPROVED`); it has not been sent yet. Still faces with hands, and still faces with a compact background, stay locked.
+- Version 2.5 was installed on 1 January 2027: 41 apps opened without a crash. Version 2.6 adds photo faces (Studio, still only) and wrist rules (`Rules.kt`: calls, words that always or never reach the watch). Neither is tried on the watch yet.
+- The watch's own system can't be replaced: its updates are signed by the maker. See the protocol notes.
 - Wallpapers and moving designs are for the watch only (owner, 31 December 2026). FS1 X must never offer or set a wallpaper on the phone.
 - The `AT+BDQ` pairing key is not approved. See "Staying connected" in the protocol notes.
 - `probe/` is the original small Java battery test (package `dev.fs1x.probe`). Version 0.2 was confirmed on the real watch on 30 December 2026. Keep it as a known-good reference.

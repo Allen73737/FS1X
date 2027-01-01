@@ -93,6 +93,10 @@ object Store {
     var toWrist by mutableStateOf(true); private set
     /** Messages go from FS1 X to the watch over Bluetooth, without Fastrack. */
     var direct by mutableStateOf(false); private set
+    /** Wrist rules: show calls, and the words that always or never reach the watch. */
+    var calls by mutableStateOf(false); private set
+    var alwaysWords by mutableStateOf(""); private set
+    var neverWords by mutableStateOf(""); private set
     /** The owner connected and did not disconnect, so FS1 X joins the watch again when it is opened. */
     var keepLink = false; private set
     /** Steps by day (yyyy-MM-dd), only as read from the watch. */
@@ -169,6 +173,7 @@ object Store {
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
         summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false); keepLink = p.getBoolean("keepLink", false)
+        calls = p.getBoolean("calls", false); alwaysWords = p.getString("alwaysWords", "")!!; neverWords = p.getString("neverWords", "")!!
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
         place = p.getString("place", "")!!.split("|").takeIf { it.size == 3 }?.let { l -> Place(l[2], l[0].toDoubleOrNull() ?: return@let null, l[1].toDoubleOrNull() ?: return@let null) }
@@ -295,6 +300,9 @@ object Store {
     fun summaries(v: Boolean) { summariesOn = v; flag("summariesOn", v) }
     fun wrist(v: Boolean) { toWrist = v; flag("toWrist", v) }
     fun keepLink(v: Boolean) { keepLink = v; flag("keepLink", v) }
+    fun calls(v: Boolean) { calls = v; flag("calls", v) }
+    fun always(s: String) { alwaysWords = s.take(400); p.edit().putString("alwaysWords", alwaysWords).apply() }
+    fun never(s: String) { neverWords = s.take(400); p.edit().putString("neverWords", neverWords).apply() }
     fun direct(v: Boolean) { direct = v; flag("direct", v) }
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v); Coach.set(app) }
@@ -333,6 +341,6 @@ object Store {
     }
     fun wipe() {
         (reminders.map { it.id } + nudges.map { it.id }).forEach { Alarms.cancel(app, it) }; Alarms.cancel(app, Alarms.WAY_OUT_ID); Focus.stop(app)
-        p.edit().clear().apply(); Vault.clear(app); Chat.messages.clear(); read(); Morning.set(app); Lessons.set(app); Coach.set(app); HomeWidget.refresh(app)
+        p.edit().clear().apply(); Vault.clear(app); FaceArt.tidyPhotos(emptySet()); Chat.messages.clear(); read(); Morning.set(app); Lessons.set(app); Coach.set(app); HomeWidget.refresh(app)
     }
 }

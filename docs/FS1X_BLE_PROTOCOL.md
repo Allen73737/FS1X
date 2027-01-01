@@ -345,7 +345,7 @@ More was read from the watch's own program, version V1.18. (All matched in the w
 - The watch's own program holds two hands in the same form: 20x122 with the tip 115 rows above the centre, and 24x207 with the tip 194 rows above it. Both turn about 205,251.
 - The top bit of 0x74B only changes how some numbers are written. FS1 X leaves it alone.
 
-FS1 X can build faces with hands ("Analog" and "Hybrid"). They are locked: `FaceFile.HANDS_APPROVED` is false until the owner has seen a preview and says yes.
+FS1 X can build faces with hands ("Analog" and "Hybrid"). The owner saw the Orbit preview and approved sending a moving face with hands on 1 January 2027 (`FaceFile.HANDS_APPROVED`). It has not been sent yet. Still faces with hands, and still faces with a compact background, stay locked.
 Hands come after the number layers. Places are counted from the start of each 48-byte layer.
 
 | Place | Value for an hour hand | Meaning |
@@ -363,7 +363,36 @@ Hands come after the number layers. Places are counted from the start of each 48
 
 Still faces with large numbers can also store their background compact (0x41F is 01). The moving face already does this, but a still face with it has not been sent. It is locked with the hands.
 
+On 1 January 2027 a moving Orbit face with three hands was built on the phone. A separate simulator, written from the watch program, accepted the real file. It was not sent.
+With a black background the marks are drawn once on the background, because black in a moving picture is see-through. (Matched in the watch program)
+
 ### Filling the screen
 
 From 2.4 FS1 X stretches the light to the edges of the 410x502 screen, makes the numbers larger and moves the light less between pictures.
 The watch plays at most five pictures a second, so a face on the watch can never be as smooth as Studio. (Matched in the watch program)
+
+## Can the watch's own system be replaced?
+
+Checked on 1 January 2027 by reading the update file for V1.18. Nothing was sent to the watch.
+
+- The chip is a Realtek RTL8763E. The program names it. (Matched)
+- The update file carries an RSA-2048 signature at 0x210 and the public key at 0x3A0, with 65537 at 0x4A0. The signature decodes to a complete RSA-PSS form: 190 zero bytes, the marker, then a 32-byte salt. Chance can't produce that. (Matched)
+- The SHA-256 at 0x310 is exactly that of the file from 0x330 to the end. (Matched)
+- Only the holder of the private key can sign a changed program. FS1 X does not have it.
+- Whether the chip refuses an unsigned program is unknown. Finding out means writing to the update channel, and a wrong answer could stop the watch for good. (Not tested, and must not be)
+- No public kit for this exact chip and watch was found, and no way to back up or restore the original program over Bluetooth is known.
+
+So the system on the watch stays. FS1 X works on top of it: full faces, moving light, messages, find watch and readings.
+
+### What still needs Fastrack
+
+| Job | FS1 X today |
+|---|---|
+| Faces, still and moving | Yes |
+| Messages to the watch | Yes |
+| Find watch, battery, steps | Yes |
+| Heart, oxygen and sleep | Read, not compared with the watch yet |
+| Staying connected without Fastrack | Not yet. Needs the key `AT+BDQ`, which is not approved |
+| Setting the clock, alarms, weather and goals on the watch | No. Each needs its own evidence and approval |
+| Calls | The watch does these through the phone's own Bluetooth. (Guess) |
+| Updating the watch | No, and FS1 X should never do it |

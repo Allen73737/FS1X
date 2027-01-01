@@ -14,7 +14,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 
 class App : Application() {
-    override fun onCreate() { super.onCreate(); Store.init(this); FaceArt.init(this); Wrist.channel(this) }
+    override fun onCreate() { super.onCreate(); Store.init(this); FaceArt.init(this); FaceArt.tidyPhotos((Store.faces + Store.face).map { it.photo }.toSet()); Wrist.channel(this) }
 }
 
 /** Shows a normal phone notification, and sends it to the watch too when that is turned on. */
@@ -128,13 +128,24 @@ object MessageRules {
     fun long(text: String) = text.length > 90
 }
 
-/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. */
+/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. With calls on, it also reads who is calling. */
 class MessageListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val waiting = HashMap<String, Job>()
     private val shown = HashMap<String, Int>()
 
+    private val rung = HashSet<String>()
+    private fun call(n: StatusBarNotification) {
+        val x = n.notification.extras
+        if (!WristRules.ringing(n.notification.category, x.getInt("android.callType", 0), n.notification.fullScreenIntent != null)) { rung.remove(n.key); return }
+        val who = x.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim().take(60)
+        // The phone app posts the same call again and again while it rings.
+        if (!rung.add(n.key) || !WristRules.passes(who, Store.hushed(), WristRules.words(Store.alwaysWords), WristRules.words(Store.neverWords))) return
+        WatchLink.notify(this, "Incoming call", who.ifEmpty { "Unknown caller" })
+    }
+
     override fun onNotificationPosted(n: StatusBarNotification) {
+        if (Store.calls && Store.direct && n.packageName != packageName && n.notification.category == Notification.CATEGORY_CALL) { call(n); return }
         if ((!Store.summariesOn && !Store.direct) || n.packageName == packageName || n.packageName !in Store.apps || n.isOngoing) return
         if (n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val x = n.notification.extras
@@ -149,7 +160,7 @@ class MessageListener : NotificationListenerService() {
                 val short = if (!MessageRules.long(text)) text else if (!Store.summariesOn || !Ai.ready()) null else try {
                     Ai.ask(this@MessageListener, "Shorten a phone message for a smartwatch. Reply with at most 18 plain words. Keep names, times, places and any request. Do not add anything. ${Ai.DATA_RULE}", listOf(Msg(true, "Message:\n$text"))).take(240)
                 } catch (e: AiError) { null }
-                val hush = Store.hushed()
+                val hush = !WristRules.passes("$who $text", Store.hushed(), WristRules.words(Store.alwaysWords), WristRules.words(Store.neverWords))
                 if (Store.direct && !hush) {
                     val say = short ?: text
                     if (shown[n.key] != say.hashCode()) { shown[n.key] = say.hashCode(); WatchLink.notify(this@MessageListener, who.ifEmpty { label }, say) }
@@ -162,7 +173,7 @@ class MessageListener : NotificationListenerService() {
             }
         }
     }
-    override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key) }
+    override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key); rung.remove(n.key) }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 }
 

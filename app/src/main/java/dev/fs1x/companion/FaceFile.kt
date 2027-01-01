@@ -67,8 +67,8 @@ object FaceFile {
     const val MOST_FRAMES = 24
     /** The owner approved sending faces with a moving background on 1 January 2027, after seeing the preview, the new bytes and the risk. */
     const val MOVING_APPROVED = true
-    /** Faces with hands, and still faces with a compact background, wait for the owner's yes. */
-    const val HANDS_APPROVED = false
+    /** The owner approved a moving face with hands (Orbit) on 1 January 2027, after seeing the preview and the risk. Still faces with hands or a compact background still wait. */
+    const val HANDS_APPROVED = true
     const val HAND_X = 205; const val HAND_Y = 251
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
@@ -246,13 +246,13 @@ object FaceFile {
     }
 
     /** True for a kind of face the owner has not approved yet. */
-    fun locked(d: Design) = !HANDS_APPROVED && (d.hands.isNotEmpty() || (d.compact && !d.moving))
+    fun locked(d: Design) = if (d.moving) d.hands.isNotEmpty() && !HANDS_APPROVED else d.hands.isNotEmpty() || d.compact
 
     /** The packets for a face, only if it is [proper] and of a kind the owner approved. Anything else throws. */
     fun checked(file: ByteArray): List<List<ByteArray>> {
         val face = proper(file)
         require(!face.moving || MOVING_APPROVED) { "Moving faces are not approved" }
-        require(!locked(face)) { "Faces with hands are not approved" }
+        require(!locked(face)) { "This kind of face is not approved" }
         return packets(file)
     }
 
@@ -337,7 +337,9 @@ object FaceFile {
 
     /** Draws a face the way the watch should: background, then each layer from its own pictures. [step] is the place in the loop of a moving face. */
     fun compose(d: Design, hour: Int, minute: Int, weekday: Int, day: Int, step: Int = 0, second: Int = 0): Pic {
-        val out = (if (d.moving) d.frames[d.loop[step % d.loop.size]] else d.background).rgb.copyOf()
+        val out = d.background.rgb.copyOf()
+        // Black in a moving picture is see-through on the watch. FS1 X draws those pictures in pairs of dots, so this holds for every dot.
+        if (d.moving) d.frames[d.loop[step % d.loop.size]].rgb.forEachIndexed { i, c -> if (to565(c) != 0) out[i] = c }
         fun lay(p: Pic, x: Int, y: Int) { for (r in 0 until p.h) p.rgb.copyInto(out, (y + r) * W + x, r * p.w, (r + 1) * p.w) }
         fun two(set: List<Pic>, v: Int, s: Spot) { lay(set[v / 10], s.x, s.y); lay(set[v % 10], s.x + set[0].w, s.y) }
         two(d.symbols, hour, d.spots[0]); lay(d.symbols[10], d.spots[1].x, d.spots[1].y); two(d.symbols, minute, d.spots[2])

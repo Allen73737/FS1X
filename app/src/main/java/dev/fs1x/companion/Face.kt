@@ -18,7 +18,9 @@ data class Face(
     val ink: String = "#ffffff", val mink: String = "", val mweight: Int = 0, val ms: Float = 1f, val track: Float = 0f, val lead: Float = .86f, val shift: Float = 0f,
     val stretch: Float = 1f, val tilt: Float = 0f, val slant: Float = 0f, val fill: String = "Solid", val ow: Float = 2.5f, val op: Float = 1f, val tglow: Float = 0f,
     val sep: String = "Colon", val nums: String = "Western", val lz: Boolean = false, val cas: String = "lower", val ticks: String = "Lines", val hands: String = "Round",
-    val sech: Boolean = true, val w: List<Widget> = listOf(Widget("date", 50f, 43f, 25f), Widget("battery", 50f, 89f))
+    val sech: Boolean = true, val w: List<Widget> = listOf(Widget("date", 50f, 43f, 25f), Widget("battery", 50f, 89f)),
+    /** The name of a picture kept by [FaceArt], or empty. [dim] is how much darker it is made. */
+    val photo: String = "", val dim: Float = .35f
 ) {
     fun json(): JSONObject = JSONObject().apply {
         put("name", name); put("shape", shape); put("lines", lines); put("thick", thick.d()); put("speed", speed.d()); put("amp", amp.d()); put("size", size.d()); put("glow", glow.d())
@@ -27,10 +29,11 @@ data class Face(
         put("tilt", tilt.d()); put("slant", slant.d()); put("fill", fill); put("ow", ow.d()); put("op", op.d()); put("tglow", tglow.d()); put("sep", sep); put("nums", nums); put("lz", lz); put("cas", cas)
         put("ticks", ticks); put("hands", hands); put("sech", sech)
         put("w", JSONArray(w.map { JSONObject().put("k", it.k).put("x", it.x.d()).put("y", it.y.d()).put("s", it.s.d()).put("text", it.text).put("c", it.c).put("w", it.w).put("i", it.i) }))
+        if (photo.isNotEmpty()) { put("photo", photo); put("dim", dim.d()) }
     }
 
     /** Same look with far fewer lit pixels. */
-    fun alwaysOn() = copy(name = "Always-on", lines = min(3, lines), thick = 1f, glow = 1.3f, speed = .12f, bg = "#000000", tglow = 0f,
+    fun alwaysOn() = copy(name = "Always-on", lines = min(3, lines), thick = 1f, glow = 1.3f, speed = .12f, bg = "#000000", tglow = 0f, photo = "",
         fill = if (fill == "Solid" && weight <= 300) "Solid" else "Outline", ow = 1.4f, hands = "Hairline", sech = false, w = w.take(2))
 
     companion object {
@@ -51,6 +54,7 @@ data class Face(
             "heart" to "Heart", "weather" to "Weather", "secs" to "Seconds", "ampm" to "AM or PM", "line" to "Line", "text" to "Text")
         val INKS = listOf("Text", "Light", "Middle", "Accent")
         private val HEX = Regex("#[0-9a-fA-F]{6}")
+        private val PHOTO = Regex("[0-9]{1,15}")
         fun isHex(s: String) = HEX.matches(s)
 
         /** Every value from storage, a paste or AI passes through here, so nothing unsafe reaches the drawing code. */
@@ -72,7 +76,7 @@ data class Face(
                 if (list == null) b.w else (0 until min(list.length(), 8)).mapNotNull { list.optJSONObject(it) }.filter { it.optString("k") in WIDGETS }.map { z ->
                     fun zn(k: String, lo: Float, hi: Float, d: Float): Float { val v = z.optDouble(k, Double.NaN); return if (v.isFinite()) v.toFloat().coerceIn(lo, hi) else d }
                     Widget(z.getString("k"), zn("x", 8f, 92f, 50f), zn("y", 6f, 94f, 50f), zn("s", 16f, 90f, 22f), (z.opt("text") as? String).orEmpty().take(24), z.optString("c").takeIf { it in INKS } ?: "Text", zn("w", 100f, 900f, 400f).roundToInt(), z.opt("i") != false)
-                })
+                }, (q.opt("photo") as? String)?.takeIf { it.isEmpty() || PHOTO.matches(it) } ?: b.photo, n("dim", 0f, .85f, b.dim))
         }
         fun rgb(h: String): IntArray = intArrayOf(h.substring(1, 3).toInt(16), h.substring(3, 5).toInt(16), h.substring(5, 7).toInt(16))
         fun argb(h: String): Int = rgb(h).let { (255 shl 24) or (it[0] shl 16) or (it[1] shl 8) or it[2] }
@@ -145,6 +149,28 @@ object FaceArt {
     private val types = HashMap<String, Typeface>()
     fun init(c: Context) { app = c.applicationContext }
 
+    private val photos by lazy { android.util.LruCache<String, Bitmap>(6) }
+    private fun photoFile(id: String) = java.io.File(app.filesDir, "faces/$id.png")
+    /** Keeps a copy of a picture, cut to the shape of the watch screen. Gives its name, or null when it can't be read. Nothing leaves the phone. */
+    fun keepPhoto(u: android.net.Uri): String? = try {
+        val b = if (android.os.Build.VERSION.SDK_INT >= 28) ImageDecoder.decodeBitmap(ImageDecoder.createSource(app.contentResolver, u)) { d, i, _ ->
+            d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE; val k = max(W / i.size.width, H / i.size.height); if (k < 1) d.setTargetSize(ceil(i.size.width * k).toInt(), ceil(i.size.height * k).toInt())
+        } else {
+            val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }; app.contentResolver.openInputStream(u).use { BitmapFactory.decodeStream(it, null, o) }
+            o.inSampleSize = max(1, min(o.outWidth / W.toInt(), o.outHeight / H.toInt())); o.inJustDecodeBounds = false; app.contentResolver.openInputStream(u).use { BitmapFactory.decodeStream(it, null, o) }!!
+        }
+        val k = max(W / b.width, H / b.height); val out = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888)
+        Canvas(out).run { drawColor(Color.BLACK); translate((W - b.width * k) / 2, (H - b.height * k) / 2); scale(k, k); drawBitmap(b, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG)) }; b.recycle()
+        val id = "${System.currentTimeMillis()}"; photoFile(id).run { parentFile!!.mkdirs(); outputStream().use { out.compress(Bitmap.CompressFormat.PNG, 100, it) } }; photos.put(id, out); id
+    } catch (e: Exception) { null }
+    /** Removes the copies that no design uses any more. */
+    fun tidyPhotos(used: Set<String>) { java.io.File(app.filesDir, "faces").listFiles()?.filter { it.name.removeSuffix(".png") !in used }?.forEach { it.delete() }; photos.evictAll() }
+    private fun photo(c: Canvas, q: Face) {
+        if (q.photo.isEmpty()) return
+        val b = photos[q.photo] ?: photoFile(q.photo).takeIf { it.exists() }?.let { BitmapFactory.decodeFile(it.path) }?.also { photos.put(q.photo, it) } ?: return
+        c.drawBitmap(b, null, RectF(0f, 0f, W, H), Paint(Paint.FILTER_BITMAP_FLAG)); c.drawColor((Face.argb(q.bg) and 0xFFFFFF) or ((q.dim * 255).roundToInt() shl 24))
+    }
+
     private fun file(font: String) = when (font) { "Serif", "Classic", "Couture", "Elegant" -> "instrument_serif"; "Mono", "Tech", "Dots" -> "jetbrains_mono"; "Round", "Soft", "Hand" -> "nunito"; "Wide", "Space", "Motor", "Neon" -> "unbounded"; else -> "outfit" }
     private fun type(font: String, weight: Int): Typeface {
         val f = file(font); val w = (weight / 50f).roundToInt() * 50
@@ -152,7 +178,7 @@ object FaceArt {
     }
 
     fun draw(c: Canvas, q: Face, t: Float, live: Live, detail: Int = 72) {
-        c.drawColor(Face.argb(q.bg))
+        c.drawColor(Face.argb(q.bg)); photo(c, q)
         if (q.fill == "Window" && q.clock != "Analog" && q.clock != "Hybrid") {
             val all = c.saveLayer(0f, 0f, W, H, null)
             light(c, q, t, detail)
@@ -335,7 +361,7 @@ object FaceArt {
 
     /** Only the parts that never change. Fastrack draws the live time and date on top. */
     fun background(q: Face, t: Float = 4.2f, spread: Matrix? = null): Bitmap = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888).also {
-        val c = Canvas(it); c.drawColor(Face.argb(q.bg)); c.save(); spread?.let(c::concat); light(c, q, t, 120); c.restore()
+        val c = Canvas(it); c.drawColor(Face.argb(q.bg)); photo(c, q); c.save(); spread?.let(c::concat); light(c, q, t, 120); c.restore()
         q.w.filter { w -> w.k == "text" || w.k == "line" }.forEach { w -> widget(c, q, w, Live()) }
     }
 
@@ -368,6 +394,7 @@ object FaceArt {
 
     /** The design as a real watch face, with its numbers drawn in the design's own type and colour. The biggest numbers that fit are used. */
     fun forWatch(q: Face, time: Calendar, want: WatchBuild): FaceFile.Design {
+        require(q.photo.isEmpty() || want.look == WatchLook.Still) { "A photo can't move" }
         val size = WatchBuild.NUMBERS[want.numbers] ?: 1f; val sizes = if (want.look == WatchLook.Moving) listOf(.72f, .6f) else listOf(1f, .85f, .7f, .6f)
         for (k in sizes.map { min(it, size) }.distinct()) forWatch(q, time, want, WatchPlan.of(q, k))?.let { return it }
         throw IllegalArgumentException("The design is too big")
@@ -398,17 +425,22 @@ object FaceArt {
         val fade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL) }; val solid = Paint().apply { color = bg }
         // Marks follow the shape of the screen when the face fills it, and a circle when it doesn't.
         val rim = { a: Double -> if (want.fill) (1 / ((abs(sin(a)) / 197).pow(6) + (abs(cos(a)) / 243).pow(6)).pow(1 / 6.0)).toFloat() else 168f }
+        // On black the marks stay sharp on the background, and the light moves over them. Moving pictures are half as sharp.
+        val apart = plan.hands && want.look == WatchLook.Moving && FaceFile.to565(bg) == 0
         fun scene(t: Float) = background(q, t, edge).also { b -> Canvas(b).run {
-            if (plan.hands) marks(this, q, 205f, 251f, rim)
+            if (plan.hands && !apart) marks(this, q, 205f, 251f, rim)
             plan.boxes.map { RectF(it.x.toFloat(), it.y.toFloat(), (it.x + it.w).toFloat(), (it.y + it.h).toFloat()) }.forEach { r -> drawRoundRect(RectF(r).apply { inset(-10f, -10f) }, 18f, 18f, fade); drawRect(r, solid) }
         } }
         val at = (time.timeInMillis / 1000).toInt(); val empty = FaceFile.Pic(FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, IntArray(FaceFile.PREVIEW_W * FaceFile.PREVIEW_H))
-        val plain = blank(1, FaceFile.W, FaceFile.H)[0]; val fixed = listOf(empty) + signPics + dayPics + dayPics + smallPics + hands.map { it.pic }
+        val plain = if (apart) { val b = Bitmap.createBitmap(FaceFile.W, FaceFile.H, Bitmap.Config.ARGB_8888); Canvas(b).run { drawColor(bg); marks(this, q, 205f, 251f, rim) }; pic(b).also { b.recycle() } } else blank(1, FaceFile.W, FaceFile.H)[0]
+        val fixed = listOf(empty) + signPics + dayPics + dayPics + smallPics + hands.map { it.pic }
         val room = FaceFile.room(fixed, plain) - 4 * hands.size
         val frames = if (want.look == WatchLook.Moving) frames(room, bg, WatchBuild.PACES[want.pace] ?: .07f, ::scene) ?: return null else emptyList()
         // A still picture is stored whole when there is room, compactly when there isn't.
         val whole = room + FaceFile.weigh(plain) >= FaceFile.W * FaceFile.H * 2
         val back = when { frames.isNotEmpty() -> plain; whole -> pic(scene(4.2f)); else -> (0..2).firstNotNullOfOrNull { n -> (if (n == 0) pic(scene(4.2f)) else soft(scene(4.2f), n, bg)).takeIf { FaceFile.weigh(it) <= room + FaceFile.weigh(plain) } } ?: return null }
+        // A photo is always stored whole. When there is no room for that, smaller numbers are tried.
+        if (q.photo.isNotEmpty() && !whole) return null
         fun design(preview: FaceFile.Pic) = FaceFile.Design(preview, back, signPics, dayPics + dayPics, smallPics, plan.spots, at, frames, hands, !whole || frames.isNotEmpty())
         return design(pic(Bitmap.createScaledBitmap(shown(design(empty), time), FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, true)))
     }

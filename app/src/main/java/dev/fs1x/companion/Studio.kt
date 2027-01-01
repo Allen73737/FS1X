@@ -2,6 +2,9 @@ package dev.fs1x.companion
 
 import android.content.*
 import android.graphics.Bitmap
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
@@ -38,6 +41,10 @@ import kotlin.math.roundToInt
         if (j == null) "That didn’t come back as a design. Try again." else { val n = Face.clean(j, f); changedAt = 0; undo.add(f); Store.pickFace(n); ask = ""; "Made ${n.name}. Save it if you like it." }
     } catch (e: AiError) { e.message!! } finally { busy = false } } }
     val talk = rememberSpeech { design(it) }
+    val choose = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { u -> if (u != null) { busy = true; scope.launch {
+        val id = withContext(Dispatchers.IO) { FaceArt.keepPhoto(u) }; busy = false
+        if (id == null) note = "Couldn’t open that picture" else { val now = Store.face; changedAt = 0; undo.add(now); Store.pickFace(now.copy(name = if (now.photo.isEmpty()) "Photo ${(1..99).first { n -> Store.faces.none { it.name == "Photo $n" } || n == 99 }}" else now.name, photo = id, lines = if (now.photo.isEmpty()) 0 else now.lines)); note = "Photo added. Save it if you like it." }
+    } } }
 
     Column(Modifier.fillMaxSize().padding(top = 8.dp)) {
         // The watch bounces when another design is put on.
@@ -49,7 +56,7 @@ import kotlin.math.roundToInt
                 Small("${"%.1f".format(lit)}% of the screen is lit. " + if (lit > 15) "That is over 15%, the usual limit. Try fewer lines or a thinner weight." else "That is under 15%, the usual limit for always-on.") }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) { Input(ask, "Describe a face", Modifier.weight(1f)) { ask = it }; if (ask.isBlank()) Quiet("Talk", !busy) { talk() } else Go("Make", !busy) { design(ask) } }
             if (note.isNotEmpty()) Small(note, Cream)
-            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { listOf("Faces", "Light", "Colours", "Type", "Widgets").forEach { t -> Choice(t, tab == t) { tab = t } } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), Arrangement.spacedBy(8.dp)) { listOf("Faces", "Photo", "Light", "Colours", "Type", "Widgets").forEach { t -> Choice(t, tab == t) { tab = t } } }
             when (tab) {
                 "Faces" -> {
                     if (Store.faces.isNotEmpty()) { Head("Your faces"); Gallery(Store.faces, f) { set(it) } }
@@ -61,10 +68,10 @@ import kotlin.math.roundToInt
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }
                     Tile {
-                        var made by remember { mutableStateOf<Triple<Face, WatchBuild, Pair<ByteArray, FaceFile.Design>>?>(null) }; var style by rememberSaveable { mutableStateOf(WatchLook.Moving) }; var fill by rememberSaveable { mutableStateOf(true) }; var numbers by rememberSaveable { mutableStateOf("Large") }; var pace by rememberSaveable { mutableStateOf("Smooth") }; val look = WatchBuild(style, fill, numbers, pace); var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
+                        var made by remember { mutableStateOf<Triple<Face, WatchBuild, Pair<ByteArray, FaceFile.Design>>?>(null) }; var style by rememberSaveable { mutableStateOf(WatchLook.Moving) }; var fill by rememberSaveable { mutableStateOf(true) }; var numbers by rememberSaveable { mutableStateOf("Large") }; var pace by rememberSaveable { mutableStateOf("Smooth") }; val look = WatchBuild(if (f.photo.isEmpty()) style else WatchLook.Still, fill, numbers, pace); var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
                         Head("Full watch face"); Small("Builds this design as a real face file. The picture is read back from the finished file.")
-                        Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == style) { style = l } } }; Small(style.about)
-                        if (style == WatchLook.Moving) { Text("Movement"); Wrap { WatchBuild.PACES.keys.forEach { n -> Choice(n, n == pace) { pace = n } } } }
+                        if (f.photo.isEmpty()) { Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == style) { style = l } } }; Small(style.about) } else Small("Photo faces stand still. The watch draws numbers on solid boxes, so they sit on a soft dark patch.")
+                        if (look.look == WatchLook.Moving) { Text("Movement"); Wrap { WatchBuild.PACES.keys.forEach { n -> Choice(n, n == pace) { pace = n } } } }
                         Toggle("Fill the screen", "Stretches the light to the edges of the watch.", fill) { fill = it }
                         if (f.clock != "Analog" && f.clock != "Hybrid") { Text("Numbers"); Wrap { WatchBuild.NUMBERS.keys.forEach { n -> Choice(n, n == numbers) { numbers = n } } } }
                         else Small("The watch turns the hands itself. Choose hands and marks under Type.")
@@ -73,7 +80,7 @@ import kotlin.math.roundToInt
                             LaunchedEffect(m) { while (true) { frame = withContext(Dispatchers.Default) { FaceArt.shown(m.second, java.util.Calendar.getInstance(), (System.currentTimeMillis() / beat % 100_000).toInt()) }; delay(beat - System.currentTimeMillis() % beat) } }
                             val locked = FaceFile.locked(m.second) || (m.second.moving && !FaceFile.MOVING_APPROVED)
                             Box(Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21).background(Color.Black)) { frame?.let { Image(it.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.fillMaxSize()) } }
-                            Small("Built and checked, ${m.first.size / 1024} KB. " + (if (m.second.moving) "${m.second.frames.size} pictures of the light, in a ${"%.0f".format(m.second.loop.size * FaceFile.FRAME_MS / 1000f)}-second loop. " else "") + if (locked) "Sending this new kind of face is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
+                            Small("Built and checked, ${m.first.size / 1024} KB. " + (if (m.second.moving) "${m.second.frames.size} pictures of the light, in a ${"%.0f".format(m.second.loop.size * FaceFile.FRAME_MS / 1000f)}-second loop. " else "") + if (locked) "Sending this kind of face is locked. With hands, only moving faces are approved so far." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
                             if (Store.faceProved && !locked) Go("Send to watch", WatchLink.faceSent == null) { sure = m.first to false }
                         }
                         if (why.isNotEmpty()) Small(why, Cream)
@@ -84,12 +91,17 @@ import kotlin.math.roundToInt
                         if (!Store.faceProved && trial.exists()) Quiet("Send the test face", WatchLink.faceSent == null) { sure = trial.readBytes() to true }
                         sure?.let { (file, isTest) -> AlertDialog({ sure = null }, confirmButton = { TextButton({ sure = null; WatchLink.sendFace(file, isTest) }) { Text("Send") } }, dismissButton = { TextButton({ sure = null }) { Text("Cancel") } },
                             title = { Text("Send to your watch?") }, text = { Text("It replaces the downloaded face. Keep the watch next to the phone and this screen open for about a minute. If something goes wrong, FS1 X can’t repair the watch.") }) }
-                        Go("Build and preview", !busy) { if (style == WatchLook.Moving && (f.lines == 0 || f.speed == 0f || f.glow == 0f)) why = "This design has no moving light. Choose more lines or a higher speed under Light." else { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look).also { File(c.getExternalFilesDir(null), "last_face.bin").writeBytes(it.first) } }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock" + (if (style == WatchLook.Moving) " or fewer lines." else ".") } finally { busy = false } } } }
+                        Go("Build and preview", !busy) { if (look.look == WatchLook.Moving && (f.lines == 0 || f.speed == 0f || f.glow == 0f)) why = "This design has no moving light. Choose more lines or a higher speed under Light." else { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look).also { File(c.getExternalFilesDir(null), "last_face.bin").writeBytes(it.first) } }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock" + (if (look.look == WatchLook.Moving) " or fewer lines." else ".") } finally { busy = false } } } }
                     }
                     Tile {
                         Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")
                         Go("Save and open Fastrack", !busy) { scope.launch { note = toGallery(c, f); c.packageManager.getLaunchIntentForPackage("com.titan.fastrack.reflex")?.let(c::open) } }
                     }
+                }
+                "Photo" -> {
+                    Head("Your photo behind the clock"); Small("It is cut to the shape of the watch and kept only on this phone. Designs you copy or back up don’t carry the photo.")
+                    Wrap { Go(if (f.photo.isEmpty()) "Choose a photo" else "Choose another", !busy) { choose.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }; if (f.photo.isNotEmpty()) Quiet("Remove photo") { set(f.copy(photo = "")) } }
+                    if (f.photo.isNotEmpty()) { Range("Darker", f.dim, 0f, .85f) { set(f.copy(dim = it)) }; Small("For light over your photo, raise Lines under Light.") }
                 }
                 "Light" -> { Options("Shape", Face.SHAPES, f.shape) { set(f.copy(shape = it)) }
                     Range("Lines", f.lines.toFloat(), 0f, 44f, 0) { set(f.copy(lines = it.roundToInt())) }; Range("Thickness", f.thick, .5f, 6f) { set(f.copy(thick = it)) }; Range("Movement", f.amp, .1f, 2.5f) { set(f.copy(amp = it)) }; Range("Speed", f.speed, 0f, 3f) { set(f.copy(speed = it)) }
