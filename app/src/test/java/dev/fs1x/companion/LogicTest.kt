@@ -178,14 +178,14 @@ class LogicTest {
     }
 
     @Test fun everyWatchLayoutFits() {
-        for (q in Face.PRESETS + Face.PRESETS.flatMap { p -> listOf(8f, 92f).flatMap { v -> listOf(p.copy(cx = v, cy = v, lx = v, ly = v), p.copy(cy = v, ly = v, w = p.w.map { it.copy(x = 100 - v, y = v) })) } }) for (look in WatchLook.entries) {
-            val p = WatchPlan.of(q, look); val name = "${q.name} $look"
+        for (q in Face.PRESETS + Face.PRESETS.flatMap { p -> listOf(8f, 92f).flatMap { v -> listOf(p.copy(cx = v, cy = v, lx = v, ly = v), p.copy(cy = v, ly = v, w = p.w.map { it.copy(x = 100 - v, y = v) })) } }) for (clock in listOf(q.clock, "Hybrid")) for (k in listOf(1f, .85f, .72f, .6f)) {
+            val p = WatchPlan.of(q.copy(clock = clock), k); val name = "${q.name} $clock $k"
             assertTrue(name, p.pixels <= WatchPlan.ROOM)
             for (b in p.boxes) assertTrue(name, b.x >= 0 && b.y >= 0 && b.x + b.w <= FaceFile.W && b.y + b.h <= FaceFile.H)
             if (p.boxes.size == 2) assertFalse(name, p.boxes[0].hits(p.boxes[1]))
             fun set(n: Int, w: Int, h: Int) = List(n) { FaceFile.Pic(w, h, IntArray(w * h)) }
             // Building checks that every layer is on the screen.
-            val d = FaceFile.Design(set(1, 300, 367)[0], set(1, 410, 502)[0], set(14, p.digitW, p.digitH), set(14, p.dayW, p.dayH), set(10, p.smallW, p.smallH), p.spots, 1)
+            val d = FaceFile.Design(set(1, 300, 367)[0], set(1, 410, 502)[0], set(14, p.digitW, p.digitH), set(14, p.dayW, p.dayH), set(10, p.smallW, p.smallH), p.spots, 1, compact = true)
             if (q === Face.PRESETS[0]) assertTrue(FaceFile.build(d).size <= FaceFile.MOST)
         }
     }
@@ -217,6 +217,37 @@ class LogicTest {
             val bad = raw.copyOf().also { it[at] = v.toByte() }; if (!bad.contentEquals(raw)) assertThrows("$at $v", RuntimeException::class.java) { FaceFile.proper(FaceFile.pack(bad)) }
         }
         if (FaceFile.MOVING_APPROVED) assertTrue(FaceFile.checked(file).isNotEmpty()) else assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
+    }
+
+    private fun hand(w: Int, h: Int, pivot: Int) = FaceFile.Hand(FaceFile.Pic(w, h, IntArray(w * h) { if (it % w in 4 until w - 4) -1 else 0xFF shl 24 }), pivot)
+    private fun handFace(hands: Int, moving: Boolean): FaceFile.Design {
+        val d = if (moving) movingFace() else sampleFace(); val tiny = List(14) { FaceFile.Pic(8, 8, IntArray(64) { 0xFF shl 24 }) }
+        return FaceFile.Design(d.preview, d.background, tiny, d.weekdays, d.small, d.spots, d.time, d.frames, listOf(hand(20, 122, 115), hand(24, 186, 172), hand(20, 218, 188)).take(hands))
+    }
+
+    /** The layer must look like the hands in the watch's own program: 20x122 about 205,251 with the tip 115 rows up. */
+    @Test fun handsMatchTheWatchsOwn() {
+        val raw = FaceFile.build(handFace(3, false)); val a = 0x40C + 6 * 0x30
+        val own = "c3008800000000001400" + "7a002800000003000100cd00fb0014007a0073000000" + "0000803f0000000000000000" + "00000000"
+        assertEquals(own, raw.copyOfRange(a, a + 48).joinToString("") { "%02x".format(it) })
+        assertEquals("ff06ff06ff060000", raw.copyOfRange(0x718, 0x720).joinToString("") { "%02x".format(it) })
+    }
+    @Test fun handFacesSurviveAndStayLocked() {
+        for (moving in listOf(false, true)) for (n in 2..3) {
+            val raw = FaceFile.build(handFace(n, moving)); val file = FaceFile.pack(raw); val back = FaceFile.proper(file)
+            assertEquals(n, back.hands.size); assertEquals(moving, back.moving); assertEquals(listOf(115, 172, 188).take(n), back.hands.map { it.pivot })
+            val first = 0x40C + (if (moving) 7 else 6) * 0x30
+            for (at in listOf(first, first + 8, first + 12, first + 16, first + 20, first + 28, first + 35)) { val bad = raw.clone(); bad[at] = (bad[at] + 2).toByte(); assertThrows("$at", RuntimeException::class.java) { FaceFile.proper(FaceFile.pack(bad)) } }
+            if (FaceFile.HANDS_APPROVED) assertTrue(FaceFile.checked(file).isNotEmpty()) else assertThrows(IllegalArgumentException::class.java) { FaceFile.checked(file) }
+        }
+        for (bad in listOf(Triple(21, 122, 115), Triple(20, 230, 210), Triple(20, 122, 0), Triple(64, 122, 115))) assertThrows(IllegalArgumentException::class.java) { hand(bad.first, bad.second, bad.third) }
+        assertThrows(IllegalArgumentException::class.java) { FaceFile.Hand(FaceFile.Pic(20, 122, IntArray(20 * 122) { -1 }), 115) }
+    }
+    @Test fun handsPointTheRightWay() {
+        val d = handFace(2, true); fun lit(p: FaceFile.Pic, x: Int, y: Int) = p.rgb[y * 410 + x] and 0xFFFFFF == 0xFFFFFF
+        // At three the hour hand points right and the minute hand up. At half past six the minute hand points down.
+        val three = FaceFile.compose(d, 15, 0, 0, 1); assertTrue(lit(three, 300, 251) && lit(three, 205, 90)); assertFalse(lit(three, 110, 251))
+        val half = FaceFile.compose(d, 6, 30, 0, 1); assertTrue(lit(half, 205, 410)); assertFalse(lit(half, 205, 90))
     }
 
     @Test fun smallAppsAreCleaned() {

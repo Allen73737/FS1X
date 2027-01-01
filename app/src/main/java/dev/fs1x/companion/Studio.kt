@@ -61,15 +61,19 @@ import kotlin.math.roundToInt
                         if (Store.faces.any { it.name == f.name }) Quiet("Delete this face") { Store.deleteFace(f); note = "Face deleted" }
                     }
                     Tile {
-                        var made by remember { mutableStateOf<Triple<Face, WatchLook, Pair<ByteArray, FaceFile.Design>>?>(null) }; var look by rememberSaveable { mutableStateOf(WatchLook.Tested) }; var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
+                        var made by remember { mutableStateOf<Triple<Face, WatchBuild, Pair<ByteArray, FaceFile.Design>>?>(null) }; var style by rememberSaveable { mutableStateOf(WatchLook.Moving) }; var fill by rememberSaveable { mutableStateOf(true) }; var numbers by rememberSaveable { mutableStateOf("Large") }; var pace by rememberSaveable { mutableStateOf("Smooth") }; val look = WatchBuild(style, fill, numbers, pace); var sure by remember { mutableStateOf<Pair<ByteArray, Boolean>?>(null) }; var why by remember { mutableStateOf("") }
                         Head("Full watch face"); Small("Builds this design as a real face file. The picture is read back from the finished file.")
-                        Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == look) { look = l } } }; Small(look.about)
+                        Wrap { WatchLook.entries.forEach { l -> Choice(l.title, l == style) { style = l } } }; Small(style.about)
+                        if (style == WatchLook.Moving) { Text("Movement"); Wrap { WatchBuild.PACES.keys.forEach { n -> Choice(n, n == pace) { pace = n } } } }
+                        Toggle("Fill the screen", "Stretches the light to the edges of the watch.", fill) { fill = it }
+                        if (f.clock != "Analog" && f.clock != "Hybrid") { Text("Numbers"); Wrap { WatchBuild.NUMBERS.keys.forEach { n -> Choice(n, n == numbers) { numbers = n } } } }
+                        else Small("The watch turns the hands itself. Choose hands and marks under Type.")
                         made?.takeIf { it.first == f && it.second == look }?.let { (_, _, m) ->
                             var frame by remember(m) { mutableStateOf<Bitmap?>(null) }; val beat = if (m.second.moving) FaceFile.FRAME_MS.toLong() else 1000L
                             LaunchedEffect(m) { while (true) { frame = withContext(Dispatchers.Default) { FaceArt.shown(m.second, java.util.Calendar.getInstance(), (System.currentTimeMillis() / beat % 100_000).toInt()) }; delay(beat - System.currentTimeMillis() % beat) } }
-                            val locked = m.second.moving && !FaceFile.MOVING_APPROVED
+                            val locked = FaceFile.locked(m.second) || (m.second.moving && !FaceFile.MOVING_APPROVED)
                             Box(Modifier.height(300.dp).aspectRatio(410f / 502f).align(Alignment.CenterHorizontally).clip(RoundedCornerShape21).background(Color.Black)) { frame?.let { Image(it.asImageBitmap(), "How ${f.name} should look on the watch", Modifier.fillMaxSize()) } }
-                            Small("Built and checked, ${m.first.size / 1024} KB. " + (if (m.second.moving) "${m.second.frames.size} pictures of the light, in a ${"%.0f".format(m.second.loop.size * FaceFile.FRAME_MS / 1000f)}-second loop. " else "") + if (locked) "Sending moving faces is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
+                            Small("Built and checked, ${m.first.size / 1024} KB. " + (if (m.second.moving) "${m.second.frames.size} pictures of the light, in a ${"%.0f".format(m.second.loop.size * FaceFile.FRAME_MS / 1000f)}-second loop. " else "") + if (locked) "Sending this new kind of face is locked until you approve it." else if (Store.faceProved) "Sending replaces the downloaded face on your watch." else "Sending unlocks after the test face.")
                             if (Store.faceProved && !locked) Go("Send to watch", WatchLink.faceSent == null) { sure = m.first to false }
                         }
                         if (why.isNotEmpty()) Small(why, Cream)
@@ -80,7 +84,7 @@ import kotlin.math.roundToInt
                         if (!Store.faceProved && trial.exists()) Quiet("Send the test face", WatchLink.faceSent == null) { sure = trial.readBytes() to true }
                         sure?.let { (file, isTest) -> AlertDialog({ sure = null }, confirmButton = { TextButton({ sure = null; WatchLink.sendFace(file, isTest) }) { Text("Send") } }, dismissButton = { TextButton({ sure = null }) { Text("Cancel") } },
                             title = { Text("Send to your watch?") }, text = { Text("It replaces the downloaded face. Keep the watch next to the phone and this screen open for about a minute. If something goes wrong, FS1 X can’t repair the watch.") }) }
-                        Go("Build and preview", !busy) { if (look == WatchLook.Moving && (f.lines == 0 || f.speed == 0f || f.glow == 0f)) why = "This design has no moving light. Choose more lines or a higher speed under Light." else { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look).also { File(c.getExternalFilesDir(null), "last_face.bin").writeBytes(it.first) } }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock" + (if (look == WatchLook.Moving) " or fewer lines." else ".") } finally { busy = false } } } }
+                        Go("Build and preview", !busy) { if (style == WatchLook.Moving && (f.lines == 0 || f.speed == 0f || f.glow == 0f)) why = "This design has no moving light. Choose more lines or a higher speed under Light." else { busy = true; why = ""; scope.launch { try { val r = withContext(Dispatchers.Default) { FaceArt.watchFile(f, now().time, look).also { File(c.getExternalFilesDir(null), "last_face.bin").writeBytes(it.first) } }; made = Triple(f, look, r) } catch (e: IllegalArgumentException) { why = "This design doesn’t fit the watch layout. Try a smaller clock" + (if (style == WatchLook.Moving) " or fewer lines." else ".") } finally { busy = false } } } }
                     }
                     Tile {
                         Head("Put on watch"); Small("Saves this design’s light and colours as a picture, then opens Fastrack. There, choose Watch faces, Custom, Select from Gallery. Fastrack adds its own time and date, and replaces the downloaded face on your watch.")
@@ -100,11 +104,11 @@ import kotlin.math.roundToInt
                 "Type" -> {
                     Options("Clock", Face.CLOCKS, f.clock) { set(f.copy(clock = it, cs = when (it) { "Stack" -> 220f; "Split" -> 210f; "Words" -> 76f; else -> 120f })) }
                     Options("Typeface", Face.FONTS, f.font) { set(f.copy(font = it)) }
-                    if (f.clock == "Analog") { Options("Marks", Face.TICKS, f.ticks) { set(f.copy(ticks = it)) }; Options("Hands", Face.HANDS, f.hands) { set(f.copy(hands = it)) }; Toggle("Second hand", null, f.sech) { set(f.copy(sech = it)) } }
+                    if (f.clock == "Analog" || f.clock == "Hybrid") { Options("Marks", Face.TICKS, f.ticks) { set(f.copy(ticks = it)) }; Options("Hands", Face.HANDS, f.hands) { set(f.copy(hands = it)) }; Toggle("Second hand", null, f.sech) { set(f.copy(sech = it)) } }
                     else { Options("Fill", Face.FILLS, f.fill) { set(f.copy(fill = it)) }; if (f.clock != "Words") { Options("Numerals", Face.NUMS, f.nums) { set(f.copy(nums = it)) }; Toggle("Leading zero", null, f.lz) { set(f.copy(lz = it)) } } else Options("Letters", Face.CASES, f.cas) { set(f.copy(cas = it)) }
                         if (f.clock == "Digital") Options("Separator", Face.SEPS.keys.toList(), f.sep) { set(f.copy(sep = it)) } }
                     Range("Clock size", f.cs, 36f, 330f, 0) { set(f.copy(cs = it)) }; Range("Weight", f.weight.toFloat(), 100f, 900f, 0) { set(f.copy(weight = it.roundToInt())) }
-                    if (f.clock != "Analog") { Range("Minute size", f.ms, .25f, 1.6f) { set(f.copy(ms = it)) }; Range("Letter gap", f.track, -.15f, .4f) { set(f.copy(track = it)) }; Range("Stretch", f.stretch, .6f, 1.6f) { set(f.copy(stretch = it)) }; Range("Slant", f.slant, -20f, 20f, 0) { set(f.copy(slant = it)) }
+                    if (f.clock != "Analog" && f.clock != "Hybrid") { Range("Minute size", f.ms, .25f, 1.6f) { set(f.copy(ms = it)) }; Range("Letter gap", f.track, -.15f, .4f) { set(f.copy(track = it)) }; Range("Stretch", f.stretch, .6f, 1.6f) { set(f.copy(stretch = it)) }; Range("Slant", f.slant, -20f, 20f, 0) { set(f.copy(slant = it)) }
                         if (f.clock == "Stack" || f.clock == "Words") Range("Line gap", f.lead, .55f, 1.5f) { set(f.copy(lead = it)) }; if (f.fill == "Outline") Range("Outline", f.ow, .5f, 8f) { set(f.copy(ow = it)) }; if (f.fill == "Solid") Range("Text glow", f.tglow, 0f, 1f) { set(f.copy(tglow = it)) } }
                     Range("Tilt", f.tilt, -45f, 45f, 0) { set(f.copy(tilt = it)) }; Range("Left, right", f.cx, 8f, 92f, 0) { set(f.copy(cx = it)) }; Range("Up, down", f.cy, 8f, 92f, 0) { set(f.copy(cy = it)) }
                 }

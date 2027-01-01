@@ -40,7 +40,7 @@ data class Face(
             "Meadow" to listOf("#d8f06a", "#f6ffe0", "#23a36b"), "Pearl" to listOf("#8f979b", "#ffffff", "#c9ced1"), "Ember" to listOf("#ff5a36", "#ffd1a1", "#8c1f3d"),
             "Mint" to listOf("#8ef0d0", "#f1fffb", "#2a8f9e"), "Dusk" to listOf("#f59ab5", "#ffd9a8", "#4d6fd6"), "Citrus" to listOf("#ffe14d", "#fffbe0", "#ff8a3c"), "Ocean" to listOf("#1fb6c9", "#c8fff4", "#2457c5"))
         val SHAPES = listOf("Ribbon", "Ring", "Column", "Burst", "Dunes", "Helix", "Bloom", "Tunnel", "Aurora", "Galaxy", "Knot", "Veil", "Ripple", "Atom", "Heart", "Flame")
-        val CLOCKS = listOf("Digital", "Stack", "Split", "Analog", "Words")
+        val CLOCKS = listOf("Digital", "Stack", "Split", "Analog", "Hybrid", "Words")
         val FONTS = listOf("Clean", "Serif", "Mono", "Round", "Wide") // bundled with the app
         private val MORE_FONTS = listOf("Classic", "Couture", "Soft", "Elegant", "Grotesk", "Modern", "Art", "Tall", "Poster", "Block", "Tech", "Space", "Motor", "Dots", "Neon", "Hand")
         val FILLS = listOf("Solid", "Gradient", "Outline", "Window")
@@ -112,6 +112,10 @@ data class Face(
             f("Hollow").copy(clock = "Stack", weight = 700, cs = 206f, lead = .9f, cy = 50f, fill = "Outline", ow = 3f, mink = "#ff7e6b", shape = "Ring", ly = 50f, size = 1.15f, lines = 18, w = emptyList()),
             f("Devanagari", "Ember").copy(nums = "Devanagari", cs = 134f, weight = 300, cy = 44f, shape = "Bloom", ly = 44f, size = 1.1f, glow = .7f, w = listOf(w("date", 50, 90))),
             f("Split").copy(clock = "Split", weight = 600, mweight = 300, cs = 230f, ms = .46f, cy = 36f, mink = "#5fd4e0", ly = 76f, w = listOf(w("next", 50, 90))),
+            f("Meridian").copy(clock = "Hybrid", shape = "Ring", lines = 26, ly = 50f, cy = 50f, hands = "Sharp", w = listOf(w("date", 50, 28))),
+            f("Captain", "Ocean").copy(clock = "Analog", ticks = "Numbers", hands = "Sharp", shape = "Ripple", lines = 20, glow = .6f, ly = 50f, cy = 50f, w = listOf(w("date", 50, 70))),
+            f("Duet", "Rose").copy(clock = "Hybrid", shape = "Bloom", lines = 24, ly = 50f, cy = 50f, hands = "Hollow", ticks = "Dots", w = emptyList()),
+            f("Comet", "Dusk").copy(clock = "Analog", ticks = "Quarters", hands = "Round", shape = "Galaxy", lines = 30, ly = 50f, cy = 50f, mink = "#ffd9a8", w = emptyList()),
             f("Railway", "Glacier").copy(clock = "Analog", ticks = "Numbers", hands = "Sharp", shape = "Ring", lines = 8, ly = 50f, size = .62f, glow = .45f, cy = 50f, w = emptyList())
         ) }
 
@@ -149,7 +153,7 @@ object FaceArt {
 
     fun draw(c: Canvas, q: Face, t: Float, live: Live, detail: Int = 72) {
         c.drawColor(Face.argb(q.bg))
-        if (q.fill == "Window" && q.clock != "Analog") {
+        if (q.fill == "Window" && q.clock != "Analog" && q.clock != "Hybrid") {
             val all = c.saveLayer(0f, 0f, W, H, null)
             light(c, q, t, detail)
             val cut = c.saveLayer(0f, 0f, W, H, Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN) })
@@ -250,6 +254,7 @@ object FaceArt {
         val hp = ink(q, q.cs, q.weight, hi); val mp = ink(q, q.cs * q.ms, mw, mi)
         when (q.clock) {
             "Analog" -> analog(c, q, live, x, y)
+            "Hybrid" -> { text(c, numerals("%02d".format(live.time.get(Calendar.HOUR_OF_DAY)), q) + ":" + msT, x, y + 110, ink(q, 46f, q.weight, hi)); analog(c, q, live, x, y) }
             "Stack" -> {
                 val gap = q.cs * q.lead / 2
                 style(hp, q, x, y - gap); style(mp, q, x, y + gap)
@@ -280,17 +285,21 @@ object FaceArt {
         c.restore()
     }
 
-    private fun analog(c: Canvas, q: Face, live: Live, x: Float, y: Float) {
-        val r = 176f * q.cs / 134f
+    /** The ring of marks round a dial. [edge] says how far out it is at each angle. */
+    private fun marks(c: Canvas, q: Face, x: Float, y: Float, edge: (Double) -> Float) {
         val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Face.argb(q.ink); strokeCap = Paint.Cap.ROUND; alpha = (q.op * 255).roundToInt() }
-        if (q.ticks == "Numbers") { val np = ink(q, r * .17f, q.weight.coerceAtLeast(300), Face.argb(q.ink)); for (n in 1..12) { val a = n * PI / 6; text(c, numerals("$n", q), x + (sin(a) * r * .92).toFloat(), y - (cos(a) * r * .92).toFloat(), np) } }
+        if (q.ticks == "Numbers") { val np = ink(q, edge(PI / 2) * .17f, q.weight.coerceAtLeast(300), Face.argb(q.ink)); for (n in 1..12) { val a = n * PI / 6; val r = edge(a); text(c, numerals("$n", q), x + (sin(a) * r * .92).toFloat(), y - (cos(a) * r * .92).toFloat(), np) } }
         else if (q.ticks != "None") for (n in 0 until 60) {
             val big = n % 5 == 0
             if ((q.ticks == "Quarters" && n % 15 != 0) || (q.ticks == "Dots" && !big)) continue
-            val a = n * PI / 30; val sx = sin(a).toFloat(); val cy = -cos(a).toFloat()
+            val a = n * PI / 30; val r = edge(a); val sx = sin(a).toFloat(); val cy = -cos(a).toFloat()
             if (q.ticks == "Dots") c.drawCircle(x + sx * r, y + cy * r, 4f, p)
             else { p.strokeWidth = if (big) 3f else 1.2f; val inr = r - if (big) 18 else 9; c.drawLine(x + sx * inr, y + cy * inr, x + sx * r, y + cy * r, p) }
         }
+    }
+    private fun analog(c: Canvas, q: Face, live: Live, x: Float, y: Float) {
+        val r = 176f * q.cs / 134f; marks(c, q, x, y) { r }
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Face.argb(q.ink); strokeCap = Paint.Cap.ROUND; alpha = (q.op * 255).roundToInt() }
         val s = live.time.get(Calendar.SECOND) + live.time.get(Calendar.MILLISECOND) / 1000f; val m = live.time.get(Calendar.MINUTE) + s / 60; val h = live.time.get(Calendar.HOUR) + m / 60
         fun hand(deg: Float, len: Float, wide: Float, colour: Int) {
             c.save(); c.rotate(deg, x, y); p.color = colour; p.alpha = (q.op * 255).roundToInt()
@@ -325,14 +334,46 @@ object FaceArt {
         Bitmap.createBitmap((W * scale).toInt(), (H * scale).toInt(), Bitmap.Config.ARGB_8888).also { val c = Canvas(it); c.scale(scale, scale); draw(c, q, 3f, live, detail) }
 
     /** Only the parts that never change. Fastrack draws the live time and date on top. */
-    fun background(q: Face, t: Float = 4.2f): Bitmap = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888).also {
-        val c = Canvas(it); c.drawColor(Face.argb(q.bg)); light(c, q, t, 120)
+    fun background(q: Face, t: Float = 4.2f, spread: Matrix? = null): Bitmap = Bitmap.createBitmap(W.toInt(), H.toInt(), Bitmap.Config.ARGB_8888).also {
+        val c = Canvas(it); c.drawColor(Face.argb(q.bg)); c.save(); spread?.let(c::concat); light(c, q, t, 120); c.restore()
         q.w.filter { w -> w.k == "text" || w.k == "line" }.forEach { w -> widget(c, q, w, Live()) }
     }
 
-    /** The design as a real watch face, with its numbers drawn in the design's own type and colour. */
-    fun forWatch(q: Face, time: Calendar, look: WatchLook): FaceFile.Design {
-        val plan = WatchPlan.of(q, look); val bg = Face.argb(q.bg); val flat = q.copy(tglow = 0f, op = 1f, track = 0f)
+    /** Stretches the light so it reaches the edges of the watch screen. Light that already does is left alone. */
+    private fun spread(q: Face): Matrix {
+        val b = Bitmap.createBitmap(103, 126, Bitmap.Config.ARGB_8888); val c = Canvas(b); c.drawColor(Color.BLACK); c.scale(.25f, .25f)
+        for (k in 0..5) light(c, q, 4.2f + k * .5f, 60)
+        val px = IntArray(103 * 126); b.getPixels(px, 0, 103, 0, 0, 103, 126); b.recycle()
+        val on = px.indices.filter { max(px[it] shr 16 and 255, max(px[it] shr 8 and 255, px[it] and 255)) > 50 }; val m = Matrix(); if (on.isEmpty()) return m
+        val l = on.minOf { it % 103 } * 4f; val r = (on.maxOf { it % 103 } + 1) * 4f; val t = on.minOf { it / 103 } * 4f; val u = (on.maxOf { it / 103 } + 1) * 4f
+        m.postTranslate(-(l + r) / 2, -(t + u) / 2); m.postScale((398 / (r - l)).coerceIn(1f, 1.7f), (486 / (u - t)).coerceIn(1f, 1.7f)); m.postTranslate(205f, 251f)
+        return m
+    }
+
+    /** One hand as the watch wants it: upright on black, which the watch leaves out. */
+    private fun hand(q: Face, len: Int, tail: Int, wide: Float, colour: Int, cap: Int?): FaceFile.Hand {
+        val w = 24; val h = len + tail; val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); val c = Canvas(b); val x = w / 2f; val y = len.toFloat()
+        val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = colour; strokeCap = Paint.Cap.ROUND }; val top = wide / 2 + 1
+        when (q.hands) {
+            "Sharp" -> c.drawPath(Path().apply { moveTo(x - wide * .7f, h - 1f); lineTo(x, 1f); lineTo(x + wide * .7f, h - 1f); close() }, p)
+            "Hollow" -> { p.style = Paint.Style.STROKE; p.strokeWidth = 2.5f; val o = min(wide * .8f, 9f); c.drawRoundRect(x - o, 3f, x + o, y - 8, o, o, p); p.style = Paint.Style.FILL }
+            else -> { p.strokeWidth = if (q.hands == "Hairline") min(wide, 3f) else wide; c.drawLine(x, top, x, h - top, p) }
+        }
+        if (cap != null) { p.color = cap; c.drawCircle(x, y, 8f, p) }
+        val px = pic(b).rgb; b.recycle()
+        // Half-clear dots become solid or nothing. The watch smooths the edges itself. Pure black would be see-through.
+        for (i in px.indices) px[i] = if (px[i] ushr 24 < 128 || i % w == 0 || i % w == w - 1) 0xFF shl 24 else (px[i] or (0xFF shl 24)).let { if (FaceFile.to565(it) == 0) 0xFF080808.toInt() else it }
+        return FaceFile.Hand(FaceFile.Pic(w, h, px), len)
+    }
+
+    /** The design as a real watch face, with its numbers drawn in the design's own type and colour. The biggest numbers that fit are used. */
+    fun forWatch(q: Face, time: Calendar, want: WatchBuild): FaceFile.Design {
+        val size = WatchBuild.NUMBERS[want.numbers] ?: 1f; val sizes = if (want.look == WatchLook.Moving) listOf(.72f, .6f) else listOf(1f, .85f, .7f, .6f)
+        for (k in sizes.map { min(it, size) }.distinct()) forWatch(q, time, want, WatchPlan.of(q, k))?.let { return it }
+        throw IllegalArgumentException("The design is too big")
+    }
+    private fun forWatch(q: Face, time: Calendar, want: WatchBuild, plan: WatchPlan): FaceFile.Design? {
+        val bg = Face.argb(q.bg); val flat = q.copy(tglow = 0f, op = 1f, track = 0f); val edge = if (want.fill) spread(q) else null
         fun width(p: Paint, all: List<String>) = all.maxOf { val b = Rect(); p.getTextBounds(it, 0, it.length, b); b.width() } + 2
         fun cells(size: Float, make: (Float) -> Paint, all: List<String>, like: String, w: Int, h: Int): List<FaceFile.Pic> {
             val b = Rect(); fun height(p: Paint) = b.also { p.getTextBounds(like, 0, like.length, it) }.height()
@@ -345,36 +386,50 @@ object FaceArt {
         val signs = (0..9).map { "$it" } + listOf(":", "-", ".", "/"); val days = listOf("SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT")
         val small = { s: Float -> ink(flat.copy(stretch = 1f, slant = 0f), s, 400, Face.argb(q.ink)) }
         // The shading runs across one digit, because each digit is its own small picture.
-        val signPics = cells(plan.digitH * 4 / 3f, { ink(flat, it, q.weight, Face.argb(q.ink)).also { p -> style(p, flat, plan.digitW / 2f, plan.digitH / 2f) } }, signs, "0", plan.digitW, plan.digitH)
+        val signPics = if (!plan.timed) blank(14, plan.digitW, plan.digitH) else cells(plan.digitH * 1.5f, { ink(flat, it, q.weight, Face.argb(q.ink)).also { p -> style(p, flat, plan.digitW / 2f, plan.digitH / 2f) } }, signs.map { numerals(it, q) }, numerals("0", q), plan.digitW, plan.digitH)
         val dayPics = if (plan.dated) cells(24f, small, days, "S", plan.dayW, plan.dayH) else blank(7, plan.dayW, plan.dayH)
         val smallPics = if (plan.dated) cells(24f, small, signs.take(10), "0", plan.smallW, plan.smallH) else blank(10, plan.smallW, plan.smallH)
+        val ink = Face.argb(q.ink); val hands = if (!plan.hands) emptyList() else {
+            val far = if (want.fill) 1f else .86f; val third = Face.argb(q.colors[2])
+            fun l(n: Int) = (n * far).roundToInt()
+            listOf(hand(q, l(112), 14, 11f, ink, null), hand(q, l(172), 14, 8f, Face.argb(q.mink.ifEmpty { q.ink }), if (q.sech) null else ink)) + if (q.sech) listOf(hand(q.copy(hands = "Round"), l(188), 30, 3f, third, third)) else emptyList()
+        }
         // Digits are solid boxes on the watch, so the light fades out behind them.
         val fade = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bg; maskFilter = BlurMaskFilter(16f, BlurMaskFilter.Blur.NORMAL) }; val solid = Paint().apply { color = bg }
-        fun scene(t: Float) = background(q, t).also { b -> Canvas(b).run { plan.boxes.map { RectF(it.x.toFloat(), it.y.toFloat(), (it.x + it.w).toFloat(), (it.y + it.h).toFloat()) }.forEach { r -> drawRoundRect(RectF(r).apply { inset(-10f, -10f) }, 18f, 18f, fade); drawRect(r, solid) } } }
+        // Marks follow the shape of the screen when the face fills it, and a circle when it doesn't.
+        val rim = { a: Double -> if (want.fill) (1 / ((abs(sin(a)) / 197).pow(6) + (abs(cos(a)) / 243).pow(6)).pow(1 / 6.0)).toFloat() else 168f }
+        fun scene(t: Float) = background(q, t, edge).also { b -> Canvas(b).run {
+            if (plan.hands) marks(this, q, 205f, 251f, rim)
+            plan.boxes.map { RectF(it.x.toFloat(), it.y.toFloat(), (it.x + it.w).toFloat(), (it.y + it.h).toFloat()) }.forEach { r -> drawRoundRect(RectF(r).apply { inset(-10f, -10f) }, 18f, 18f, fade); drawRect(r, solid) }
+        } }
         val at = (time.timeInMillis / 1000).toInt(); val empty = FaceFile.Pic(FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, IntArray(FaceFile.PREVIEW_W * FaceFile.PREVIEW_H))
-        val plain = blank(1, FaceFile.W, FaceFile.H)[0]
-        val frames = if (look == WatchLook.Moving) frames(FaceFile.room(listOf(empty) + signPics + dayPics + dayPics + smallPics, plain), bg, ::scene) else emptyList()
-        val draft = FaceFile.Design(empty, if (frames.isEmpty()) pic(scene(4.2f)) else plain, signPics, dayPics + dayPics, smallPics, plan.spots, at, frames)
-        val preview = Bitmap.createScaledBitmap(shown(draft, time), FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, true)
-        return FaceFile.Design(pic(preview), draft.background, signPics, dayPics + dayPics, smallPics, plan.spots, at, frames)
+        val plain = blank(1, FaceFile.W, FaceFile.H)[0]; val fixed = listOf(empty) + signPics + dayPics + dayPics + smallPics + hands.map { it.pic }
+        val room = FaceFile.room(fixed, plain) - 4 * hands.size
+        val frames = if (want.look == WatchLook.Moving) frames(room, bg, WatchBuild.PACES[want.pace] ?: .07f, ::scene) ?: return null else emptyList()
+        // A still picture is stored whole when there is room, compactly when there isn't.
+        val whole = room + FaceFile.weigh(plain) >= FaceFile.W * FaceFile.H * 2
+        val back = when { frames.isNotEmpty() -> plain; whole -> pic(scene(4.2f)); else -> (0..2).firstNotNullOfOrNull { n -> (if (n == 0) pic(scene(4.2f)) else soft(scene(4.2f), n, bg)).takeIf { FaceFile.weigh(it) <= room + FaceFile.weigh(plain) } } ?: return null }
+        fun design(preview: FaceFile.Pic) = FaceFile.Design(preview, back, signPics, dayPics + dayPics, smallPics, plan.spots, at, frames, hands, !whole || frames.isNotEmpty())
+        return design(pic(Bitmap.createScaledBitmap(shown(design(empty), time), FaceFile.PREVIEW_W, FaceFile.PREVIEW_H, true)))
     }
 
     /**
      * As many pictures of the moving light as the watch has room for. The light eases to one side and the watch plays it back again.
+     * [step] is how far the light moves between pictures. Small steps look smoother, because the watch shows only five pictures a second.
      * They are drawn at half width, and at half height too when a design is very bright.
      */
-    private fun frames(room: Int, bg: Int, scene: (Float) -> Bitmap): List<FaceFile.Pic> {
+    private fun frames(room: Int, bg: Int, step: Float, scene: (Float) -> Bitmap): List<FaceFile.Pic>? {
         for (tall in 1..2) {
             var n = FaceFile.MOST_FRAMES; var tooMany = n + 1; var best: List<FaceFile.Pic>? = null
             while (n >= 8 && n < tooMany) {
-                val made = List(n) { soft(scene(4.2f + (n - 1) * .125f * (1 - cos(PI.toFloat() * it / (n - 1)))), tall, bg) }
+                val made = List(n) { soft(scene(4.2f + (n - 1) * step * (1 - cos(PI.toFloat() * it / (n - 1)))), tall, bg) }
                 val size = FaceFile.weight(made)
                 if (size <= room) { best = made; n++; continue }
                 tooMany = n; n = min(n - 1, (n.toLong() * room / size).toInt()); if (best != null) break
             }
             if (best != null) return best
         }
-        throw IllegalArgumentException("The light is too big to move")
+        return null
     }
     /** Joins every 2 by [tall] dots into one colour. Dots that are almost background become background, which takes no room. */
     private fun soft(b: Bitmap, tall: Int, bg: Int): FaceFile.Pic {
@@ -390,13 +445,13 @@ object FaceArt {
         return FaceFile.Pic(w, px.size / w, out)
     }
     /** What the watch should show at [t]. */
-    fun shown(d: FaceFile.Design, t: Calendar, step: Int = 0) = picture(FaceFile.compose(d, t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE), t.get(Calendar.DAY_OF_WEEK) - 1, t.get(Calendar.DAY_OF_MONTH), step))
+    fun shown(d: FaceFile.Design, t: Calendar, step: Int = 0) = picture(FaceFile.compose(d, t.get(Calendar.HOUR_OF_DAY), t.get(Calendar.MINUTE), t.get(Calendar.DAY_OF_WEEK) - 1, t.get(Calendar.DAY_OF_MONTH), step, t.get(Calendar.SECOND)))
     private fun pic(b: Bitmap) = FaceFile.Pic(b.width, b.height, IntArray(b.width * b.height).also { b.getPixels(it, 0, b.width, 0, 0, b.width, b.height) })
     private fun picture(p: FaceFile.Pic): Bitmap = Bitmap.createBitmap(p.rgb, p.w, p.h, Bitmap.Config.ARGB_8888)
 
     /** Makes the packed file and reads it back. Drawing the result with [shown] shows what the file really holds. */
-    fun watchFile(q: Face, time: Calendar, look: WatchLook): Pair<ByteArray, FaceFile.Design> {
-        val file = FaceFile.pack(FaceFile.build(forWatch(q, time, look)))
+    fun watchFile(q: Face, time: Calendar, want: WatchBuild): Pair<ByteArray, FaceFile.Design> {
+        val file = FaceFile.pack(FaceFile.build(forWatch(q, time, want)))
         return file to FaceFile.read(FaceFile.unpack(file))
     }
 

@@ -336,3 +336,34 @@ Read from Fastrack's builder `FissionCustomDialUtil.getBigDiaInfoBinDataV2`. Not
 - How a layer is drawn: 0 not used, 1 still picture, 2 number, 3 text, 4 picture chosen by value, 5 loop, 6 clock pointer, 7 normal pointer. (Matched with the app)
 - Faces with hands use kind 6 for hours, minutes and seconds, and set the top bit of byte 0x74B. (Matched with the app)
 - A hand is one picture with a centre point, a margin and a background colour. (Matched with the app and the watch program)
+
+More was read from the watch's own program, version V1.18. (All matched in the watch program, none of it seen on the watch yet)
+
+- The first layer of kind 6 is the hour hand, the next is the minute hand and the third is the second hand.
+- The hour hand also moves with the minutes, and the minute hand with the seconds.
+- The watch turns the picture itself about a centre point. Black is see-through. Each dot is blended with the next dot in the row, so the last column must be black.
+- The watch's own program holds two hands in the same form: 20x122 with the tip 115 rows above the centre, and 24x207 with the tip 194 rows above it. Both turn about 205,251.
+- The top bit of 0x74B only changes how some numbers are written. FS1 X leaves it alone.
+
+FS1 X can build faces with hands ("Analog" and "Hybrid"). They are locked: `FaceFile.HANDS_APPROVED` is false until the owner has seen a preview and says yes.
+Hands come after the number layers. Places are counted from the start of each 48-byte layer.
+
+| Place | Value for an hour hand | Meaning |
+|---|---|---|
+| +0x00 | C3 00 88 00 | Left and top before turning |
+| +0x08 | 14 00 7A 00 | 20x122 |
+| +0x0C | number | Its picture |
+| +0x10 | 03 00 | Drawn as a turned picture |
+| +0x12 | 01 | The picture is in this face |
+| +0x14 | CD 00 FB 00 | Turns about 205,251 |
+| +0x18 | 14 00 7A 00 | Size of the picture |
+| +0x1C | 73 00 | The centre is 115 rows below the tip |
+| +0x20 | 00 00 80 3F 00 00 00 00 | Starts upright |
+| pair | FF 06 | Shows nothing, kind is a hand |
+
+Still faces with large numbers can also store their background compact (0x41F is 01). The moving face already does this, but a still face with it has not been sent. It is locked with the hands.
+
+### Filling the screen
+
+From 2.4 FS1 X stretches the light to the edges of the 410x502 screen, makes the numbers larger and moves the light less between pictures.
+The watch plays at most five pictures a second, so a face on the watch can never be as smooth as Studio. (Matched in the watch program)

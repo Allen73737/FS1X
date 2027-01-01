@@ -20,10 +20,22 @@ object FaceFile {
     class Pic(val w: Int, val h: Int, val rgb: IntArray) { init { require(w > 0 && h > 0 && rgb.size == w * h) } }
     data class Spot(val x: Int, val y: Int)
     /**
+     * One clock hand, drawn pointing up. The watch turns it about the middle of the screen, [pivot] rows below the tip. Black is see-through.
+     * The watch blends each dot with the next one in memory, so the outer columns have to be black.
+     */
+    class Hand(val pic: Pic, val pivot: Int) {
+        init {
+            require(pic.w in 4..60 && pic.w % 2 == 0 && pic.h in 20..240 && pivot in 1..pic.h) { "Not a hand" }
+            for (end in listOf(pivot, pic.h - pivot)) require(end * end + pic.w * pic.w / 4 <= 200 * 200) { "The hand leaves the screen" }
+            require((0 until pic.h).all { pic.rgb[it * pic.w] and 0xFFFFFF == 0 && pic.rgb[it * pic.w + pic.w - 1] and 0xFFFFFF == 0 }) { "The hand has no clear edge" }
+        }
+    }
+    /**
      * [spots] are the places for hours, colon, minutes, weekday and day of the month, in that order.
      * [frames] make the background move: the watch plays them there and back. Behind them is a plain [background].
      */
-    class Design(val preview: Pic, val background: Pic, val symbols: List<Pic>, val weekdays: List<Pic>, val small: List<Pic>, val spots: List<Spot>, val time: Int, val frames: List<Pic> = emptyList()) {
+    class Design(val preview: Pic, val background: Pic, val symbols: List<Pic>, val weekdays: List<Pic>, val small: List<Pic>, val spots: List<Spot>, val time: Int, val frames: List<Pic> = emptyList(),
+        val hands: List<Hand> = emptyList(), val compact: Boolean = frames.isNotEmpty()) {
         init {
             require(preview.w == PREVIEW_W && preview.h == PREVIEW_H && background.w == W && background.h == H)
             require(symbols.size == 14 && weekdays.size == 14 && small.size == 10 && spots.size == 5)
@@ -32,7 +44,8 @@ object FaceFile {
                 val p = pictures[l.first]; val s = spots[i]
                 require(s.x >= 0 && s.y >= 0 && s.x + p.w * l.digits <= W && s.y + p.h <= H) { "Layer $i is off the screen" }
             }
-            if (moving) require(frames.size in 3..MOST_FRAMES && frames.all { it.w == W && it.h == H })
+            if (moving) require(compact && frames.size in 3..MOST_FRAMES && frames.all { it.w == W && it.h == H })
+            require(hands.size in listOf(0, 2, 3))
         }
         val moving get() = frames.isNotEmpty()
         /** The order the watch plays the frames in, one full loop. Going there and back leaves no jump. */
@@ -54,6 +67,9 @@ object FaceFile {
     const val MOST_FRAMES = 24
     /** The owner approved sending faces with a moving background on 1 January 2027, after seeing the preview, the new bytes and the risk. */
     const val MOVING_APPROVED = true
+    /** Faces with hands, and still faces with a compact background, wait for the owner's yes. */
+    const val HANDS_APPROVED = false
+    const val HAND_X = 205; const val HAND_Y = 251
 
     private fun hex(s: String) = s.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
     private fun ByteArray.put(at: Int, s: String) = hex(s).copyInto(this, at)
@@ -67,10 +83,10 @@ object FaceFile {
 
     /** The whole face before packing. */
     fun build(d: Design): ByteArray {
-        val pics = d.pictures; val loop = d.loop; val count = PICTURES + loop.size; val start = TABLE + 4 * count; val frames = d.frames.map(::squash)
-        // A moving face stores its plain background compactly too, which leaves room for the light.
-        val plain = if (d.moving) squash(d.background) else ByteArray(0)
-        val still = pics.indices.filter { it != 1 || !d.moving }; val pixels = still.sumOf { pics[it].w * pics[it].h * 2 } + plain.size + frames.sumOf { it.size }
+        val pics = d.pictures; val loop = d.loop; val count = PICTURES + loop.size + d.hands.size; val start = TABLE + 4 * count; val frames = d.frames.map(::squash)
+        // A compact background leaves room for moving light or bigger numbers.
+        val plain = if (d.compact) squash(d.background) else ByteArray(0)
+        val still = pics.indices.filter { it != 1 || !d.compact }; val pixels = still.sumOf { pics[it].w * pics[it].h * 2 } + plain.size + frames.sumOf { it.size } + d.hands.sumOf { it.pic.rgb.size * 2 }
         val o = ByteArray(BASE + start + pixels + 16)
         o.put(0, "01000203090200040000000803002000"); o.fill(-1, 0x10, 0x2F)
         o.put(0x2F, "0400040008000011000101120002FEFF14000400080000150001001600040000000822000102")
@@ -83,27 +99,36 @@ object FaceFile {
             o.put32(a + 24, l.first); o.put16(a + 28, l.icon); o.put16(a + 30, 1)
         }
         o.put(0x70C, if (d.moving) MOVING_SHOWS else SHOWS)
+        if (d.compact) o[0x41F] = 1
+        // Hands come last, so they lie on top. The watch takes the first as hours, the next as minutes and the third as seconds.
+        d.hands.forEachIndexed { i, h ->
+            val n = LAYERS.size + i + if (d.moving) 1 else 0; val a = 0x430 + n * 0x30
+            o.put16(a + 12, HAND_X - h.pic.w / 2); o.put16(a + 14, HAND_Y - h.pivot); o.put16(a + 20, h.pic.w); o.put16(a + 22, h.pic.h); o.put32(a + 24, PICTURES + loop.size + i); o.put16(a + 28, 3); o.put16(a + 30, 1)
+            o.put16(a + 32, HAND_X); o.put16(a + 34, HAND_Y); o.put16(a + 36, h.pic.w); o.put16(a + 38, h.pic.h); o.put16(a + 40, h.pivot); o.put32(a + 44, 0x3F800000)
+            o.put(0x70E + 2 * n, "FF06")
+        }
         if (d.moving) {
-            o[0x41F] = 1; o.put16(LOOP + 20, W); o.put16(LOOP + 22, H); o.put32(LOOP + 24, PICTURES); o.put16(LOOP + 30, 0x0101)
+            o.put16(LOOP + 20, W); o.put16(LOOP + 22, H); o.put32(LOOP + 24, PICTURES); o.put16(LOOP + 30, 0x0101)
             o.put16(LOOP + 32, FRAME_MS); o.put16(LOOP + 34, loop.size)
         }
         o.put(0x74C, "C800"); o.put16(0x74E, (0x400 until 0x40A).sumOf { o.u8(it) }.inv()); o.fill(-1, 0x750, BASE)
         NAME.copyInto(o, BASE); o.put16(BASE + 12, count); o.put16(BASE + 14, 2)
         o.put32(BASE + 0x34, start); o.put32(BASE + 0x38, pixels); o.time(BASE + 0x3C, d.time)
         var at = start
-        for (i in still) {
-            o.put32(BASE + TABLE + 4 * i, at)
-            for (c in pics[i].rgb) { val v = to565(c); o[BASE + at] = (v shr 8).toByte(); o[BASE + at + 1] = v.toByte(); at += 2 }
-        }
-        if (d.moving) { o.put32(BASE + TABLE + 4, at); plain.copyInto(o, BASE + at); at += plain.size }
+        fun raw(p: Pic) { for (c in p.rgb) { val v = to565(c); o[BASE + at] = (v shr 8).toByte(); o[BASE + at + 1] = v.toByte(); at += 2 } }
+        for (i in still) { o.put32(BASE + TABLE + 4 * i, at); raw(pics[i]) }
+        if (d.compact) { o.put32(BASE + TABLE + 4, at); plain.copyInto(o, BASE + at); at += plain.size }
         val places = frames.map { f -> at.also { f.copyInto(o, BASE + at); at += f.size } }
         loop.forEachIndexed { i, n -> o.put32(BASE + TABLE + 4 * (PICTURES + i), places[n]) }
+        d.hands.forEachIndexed { i, h -> o.put32(BASE + TABLE + 4 * (PICTURES + loop.size + i), at); raw(h.pic) }
         NAME.copyInto(o, BASE + at); o.time(BASE + at + 12, d.time)
         return o
     }
 
     /** Bytes left for [frames] in the largest accepted face, next to these still pictures and a plain [background]. */
     fun room(still: List<Pic>, background: Pic) = MOST - squash(background).size - BASE - TABLE - 4 * PICTURES - 16 - still.sumOf { it.w * it.h * 2 }
+    /** Bytes one picture takes when it is stored compactly. */
+    fun weigh(p: Pic) = squash(p).size
     fun weight(frames: List<Pic>) = frames.sumOf { squash(it).size } + 4 * (2 * frames.size - 2)
 
     /**
@@ -145,7 +170,7 @@ object FaceFile {
 
     /** Reads an unpacked face with the same layer list back into its pieces. */
     fun read(o: ByteArray): Design {
-        val moving = o.u8(0x70F) == 5; val layers = if (moving) 0x460 else 0x430
+        val moving = o.u8(0x70F) == 5; val compact = o.u8(0x41F) == 1; val layers = if (moving) 0x460 else 0x430
         fun size(i: Int): Pair<Int, Int> = when {
             i == 0 -> o.u16(0x408) to o.u16(0x40A); i == 1 -> o.u16(0x414) to o.u16(0x416)
             else -> (layers + 0x30 * (if (i < 16) 0 else if (i < 30) 3 else 4)).let { o.u16(it + 20) to o.u16(it + 22) }
@@ -155,12 +180,17 @@ object FaceFile {
             (0 until n).map { unsquash(o, BASE + o.i32(BASE + TABLE + 4 * (PICTURES + it))) }
         }
         val pics = (0 until PICTURES).map { i ->
-            if (i == 1 && moving) return@map unsquash(o, BASE + o.i32(BASE + TABLE + 4))
+            if (i == 1 && compact) return@map unsquash(o, BASE + o.i32(BASE + TABLE + 4))
             val (w, h) = size(i); val at = BASE + o.i32(BASE + TABLE + 4 * i)
             Pic(w, h, IntArray(w * h) { from565((o.u8(at + 2 * it) shl 8) or o.u8(at + 2 * it + 1)) })
         }
+        val turn = if (moving) o.u16(LOOP + 34) else 0; val at0 = LAYERS.size + if (moving) 1 else 0
+        val hands = (0 until 3).takeWhile { o.u8(0x70F + 2 * (at0 + it)) == 6 }.map {
+            val a = 0x430 + (at0 + it) * 0x30; val w = o.u16(a + 20); val h = o.u16(a + 22); require(w in 4..60 && h in 20..240); val at = BASE + o.i32(BASE + TABLE + 4 * (PICTURES + turn + it))
+            Hand(Pic(w, h, IntArray(w * h) { from565((o.u8(at + 2 * it) shl 8) or o.u8(at + 2 * it + 1)) }), o.u16(a + 40))
+        }
         val spots = LAYERS.indices.map { val a = layers + it * 0x30; Spot(o.u16(a + 12), o.u16(a + 14)) }
-        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, Integer.reverseBytes(o.i32(0x400)), frames)
+        return Design(pics[0], pics[1], pics.subList(2, 16), pics.subList(16, 30), pics.subList(30, 40), spots, Integer.reverseBytes(o.i32(0x400)), frames, hands, compact)
     }
 
     fun to565(c: Int) = ((c shr 19 and 31) shl 11) or ((c shr 10 and 63) shl 5) or (c shr 3 and 31)
@@ -215,10 +245,14 @@ object FaceFile {
         return face
     }
 
+    /** True for a kind of face the owner has not approved yet. */
+    fun locked(d: Design) = !HANDS_APPROVED && (d.hands.isNotEmpty() || (d.compact && !d.moving))
+
     /** The packets for a face, only if it is [proper] and of a kind the owner approved. Anything else throws. */
     fun checked(file: ByteArray): List<List<ByteArray>> {
         val face = proper(file)
         require(!face.moving || MOVING_APPROVED) { "Moving faces are not approved" }
+        require(!locked(face)) { "Faces with hands are not approved" }
         return packets(file)
     }
 
@@ -288,13 +322,28 @@ object FaceFile {
         return o
     }
 
+    /** Turns a hand the way the watch does: every dot of the screen looks up its place in the upright picture and blends two neighbours. */
+    private fun turn(out: IntArray, h: Hand, angle: Double) {
+        val s = Math.sin(angle); val c = Math.cos(angle); val w = h.pic.w; val far = maxOf(h.pivot, h.pic.h - h.pivot) + w
+        for (y in maxOf(0, HAND_Y - far) until minOf(H, HAND_Y + far)) for (x in maxOf(0, HAND_X - far) until minOf(W, HAND_X + far)) {
+            val dx = x - HAND_X; val dy = y - HAND_Y; val u = dx * c + dy * s + w / 2; val v = Math.floor(dy * c - dx * s).toInt() + h.pivot; val k = Math.floor(u).toInt()
+            if (k < 0 || k >= w - 1 || v < 0 || v >= h.pic.h) continue
+            val a = h.pic.rgb[v * w + k] and 0xFFFFFF; val b = h.pic.rgb[v * w + k + 1] and 0xFFFFFF; if (a == 0 && b == 0) continue
+            val under = out[y * W + x]; val l = if (a == 0) under else a; val r = if (b == 0) under else b; val f = u - k
+            fun mix(at: Int) = ((l shr at and 255) * (1 - f) + (r shr at and 255) * f).toInt() shl at
+            out[y * W + x] = (255 shl 24) or mix(16) or mix(8) or mix(0)
+        }
+    }
+
     /** Draws a face the way the watch should: background, then each layer from its own pictures. [step] is the place in the loop of a moving face. */
-    fun compose(d: Design, hour: Int, minute: Int, weekday: Int, day: Int, step: Int = 0): Pic {
+    fun compose(d: Design, hour: Int, minute: Int, weekday: Int, day: Int, step: Int = 0, second: Int = 0): Pic {
         val out = (if (d.moving) d.frames[d.loop[step % d.loop.size]] else d.background).rgb.copyOf()
         fun lay(p: Pic, x: Int, y: Int) { for (r in 0 until p.h) p.rgb.copyInto(out, (y + r) * W + x, r * p.w, (r + 1) * p.w) }
         fun two(set: List<Pic>, v: Int, s: Spot) { lay(set[v / 10], s.x, s.y); lay(set[v % 10], s.x + set[0].w, s.y) }
         two(d.symbols, hour, d.spots[0]); lay(d.symbols[10], d.spots[1].x, d.spots[1].y); two(d.symbols, minute, d.spots[2])
         lay(d.weekdays[7 + weekday], d.spots[3].x, d.spots[3].y); two(d.small, day, d.spots[4])
+        val turns = listOf(hour % 12 * 30.0 + minute / 2.0, minute * 6.0 + second / 10.0, second * 6.0)
+        d.hands.forEachIndexed { i, h -> turn(out, h, Math.toRadians(turns[i])) }
         return Pic(W, H, out)
     }
 }
