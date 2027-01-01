@@ -118,16 +118,17 @@ object Cards {
     if (deck.isEmpty()) {
         var name by rememberSaveable { mutableStateOf("") }; val due = Store.cards.filter { it.due <= today }
         Page("Flashcards", if (due.isEmpty()) "Nothing due today" else if (due.size == 1) "1 card due" else "${due.size} cards due", back) {
-            if (size > 0 && known == size) Tile { Head("Well done"); Small("You knew all $size cards by the end.") }
+            if (size > 0 && known == size) Tile { Head("Well done"); Small(if (size == 1) "You knew the card by the end." else "You knew all $size cards by the end.") }
             if (due.isNotEmpty()) Go("Review ${if (due.size > 30) "30 cards" else "everything due"}") { review(due) }
-            Store.cards.groupBy { it.deck }.toSortedMap().forEach { (d, l) -> key(d) { Tile(onClick = { deck = d }) { Row(verticalAlignment = Alignment.CenterVertically) {
+            Store.cards.groupBy { it.deck }.toSortedMap().forEach { (d, l) -> key(d) { Tile(onClick = { size = 0; deck = d }) { Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) { Text(d, style = MaterialTheme.typography.titleLarge); Small("${l.size} ${if (l.size == 1) "card" else "cards"}, ${l.count { it.due <= today }} due") }; Ring(l.sumOf { it.box } / (l.size * 5f), Modifier.size(58.dp), 6.dp) { Glyph("spark", null, 20.dp, Cream) }
             } } } }
-            Tile { Head(if (Store.cards.isEmpty()) "Start a deck" else "New deck"); Input(name, "Such as Biology or French words") { name = it.take(30) }; Go("Make deck", name.isNotBlank()) { deck = name.trim(); name = "" } }
+            Tile { Head(if (Store.cards.isEmpty()) "Start a deck" else "New deck"); Input(name, "Such as Biology or French words") { name = it.take(30) }; Go("Make deck", name.isNotBlank()) { size = 0; deck = name.trim(); name = "" } }
         }
     } else {
         var front by rememberSaveable { mutableStateOf("") }; var behind by rememberSaveable { mutableStateOf("") }; var many by rememberSaveable { mutableStateOf("") }; var busy by remember { mutableStateOf(false) }; val mine = Store.cards.filter { it.deck == deck }; val due = mine.filter { it.due <= today }
         Page(deck, "${mine.size} ${if (mine.size == 1) "card" else "cards"}", { Round("back", "All decks") { deck = "" } }) {
+            if (size > 0 && known == size) Tile { Head("Well done"); Small(if (size == 1) "You knew the card by the end." else "You knew all $size cards by the end.") }
             if (mine.isNotEmpty()) Wrap { if (due.isNotEmpty()) Go("Review ${due.size} due") { review(due) }; Quiet("Practise all") { review(mine) } }
             Tile { Head("Add a card"); Input(front, "Question") { front = it.take(300) }; Input(behind, "Answer", lines = 2) { behind = it.take(500) }; Go("Add", front.isNotBlank() && behind.isNotBlank()) { Store.addCards(deck, listOf(front.trim() to behind.trim())); front = ""; behind = "" } }
             Tile {

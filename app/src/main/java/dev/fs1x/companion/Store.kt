@@ -82,6 +82,8 @@ object Store {
     var toWrist by mutableStateOf(true); private set
     /** Messages go from FS1 X to the watch over Bluetooth, without Fastrack. */
     var direct by mutableStateOf(false); private set
+    /** The owner connected and did not disconnect, so FS1 X joins the watch again when it is opened. */
+    var keepLink = false; private set
     /** Steps by day (yyyy-MM-dd), only as read from the watch. */
     var days by mutableStateOf(mapOf<String, Int>()); private set
     var goal by mutableIntStateOf(8000); private set
@@ -152,7 +154,7 @@ object Store {
         provider = Provider.entries.firstOrNull { it.name == p.getString("provider", "") } ?: Provider.Gemini
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
-        summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false)
+        summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false); keepLink = p.getBoolean("keepLink", false)
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
         place = p.getString("place", "")!!.split("|").takeIf { it.size == 3 }?.let { l -> Place(l[2], l[0].toDoubleOrNull() ?: return@let null, l[1].toDoubleOrNull() ?: return@let null) }
@@ -263,6 +265,7 @@ object Store {
     private fun flag(k: String, v: Boolean) = p.edit().putBoolean(k, v).apply()
     fun summaries(v: Boolean) { summariesOn = v; flag("summariesOn", v) }
     fun wrist(v: Boolean) { toWrist = v; flag("toWrist", v) }
+    fun keepLink(v: Boolean) { keepLink = v; flag("keepLink", v) }
     fun direct(v: Boolean) { direct = v; flag("direct", v) }
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v) }

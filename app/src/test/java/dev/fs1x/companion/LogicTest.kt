@@ -11,6 +11,7 @@ class LogicTest {
         for (bad in listOf("AT+RST", "AT+RES", "AT+OFF", "AT+SUT:1", "AT+BDQ:1", "at+gbs?", "AT+GBS? ", "AT+GBS?\u0000AT+RST", ""))
             assertThrows(IllegalArgumentException::class.java) { WatchProtocol.encode(bad) }
     }
+    @Test fun rejoiningSlowsDown() { assertEquals(listOf(3, 10, 30, 60, 60), (0..4).map(Rejoin::wait)) }
     @Test fun batteryReplies() {
         assertEquals(93, WatchProtocol.battery("AT+GBS:93,0")); assertEquals(100, WatchProtocol.battery("AT+GBS:100"))
         for (bad in listOf("AT+GBS:101,0", "AT+GBS:", "AT+SUT:93", "xAT+GBS:93", "")) assertNull(WatchProtocol.battery(bad))

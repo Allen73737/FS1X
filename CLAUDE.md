@@ -17,7 +17,8 @@ Read first: `docs/FS1X_BLE_PROTOCOL.md` (what is known about the watch) and `doc
 - `probe/` is the original small Java battery test (package `dev.fs1x.probe`). Version 0.2 was confirmed on the real watch on 30 December 2026. Keep it as a known-good reference.
 - The command allowlist is `WatchProtocol` in `app/src/main/java/dev/fs1x/companion/WatchLink.kt`, with tests in `LogicTest.kt`.
 - Steps are read from the watch. Heart rate, oxygen and sleep use the same reply but are not checked yet. It must never show invented readings.
-- Versions 2.1 to 2.3 were built without the phone connected. Until the owner tries it, treat their new screens as not tested on a real phone.
+- Version 2.3 was opened on the real phone on 1 January 2027: 30 apps opened without a crash. Find watch and messages sent straight to the watch (`0401`) are confirmed by the owner. Not tried yet: the app lock, the Focus tile, the widget, backup and restore, and the buttons on reminder notifications.
+- From 2.3.1 FS1 X joins the watch when it is opened and again after a lost link, only while it is on the screen (`WatchLink.shown`, `Store.keepLink`). Disconnect turns this off. Not tested on the watch yet.
 - Bundled fonts are under the SIL Open Font License. See `docs/licenses/`.
 
 ## Build on Windows 11, without Android Studio

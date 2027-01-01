@@ -75,6 +75,9 @@ object WatchProtocol {
     fun safeName(reply: String): String = Regex("AT\\+[A-Z]{2,5}").find(reply)?.takeIf { it.range.first == 0 }?.value ?: "data"
 }
 
+/** Seconds to wait before joining the watch again after [drops] failures in a row. */
+object Rejoin { fun wait(drops: Int): Int = listOf(3, 10, 30).getOrElse(drops) { 60 } }
+
 enum class Link { Off, Connecting, Ready }
 
 /** One connection to the already paired FS1 Pro. It never binds and never touches the Realtek update services. */
@@ -114,7 +117,7 @@ object WatchLink {
     private val ui = Handler(Looper.getMainLooper())
     private val pump = Runnable { nextNotice() }
     private val noticeStuck = Runnable { if (step == Step.Note) endNotice("The watch didn’t confirm the last message.") }
-    private val letGo = Runnable { if (byItself && step == Step.None && notices.isEmpty()) { say("Message delivered, letting go"); fail("Not connected") } }
+    private val letGo = Runnable { if (byItself && !(shown && Store.keepLink) && step == Step.None && notices.isEmpty()) { say("Message delivered, letting go"); fail("Not connected") } }
     private var gatt: BluetoothGatt? = null
     private var answered = false
     private var lastSent = ""
@@ -126,12 +129,22 @@ object WatchLink {
     private var blocks = emptyList<List<ByteArray>>()
     private var block = 0; private var piece = 0; private var tries = 0; private var heardStart = false; private var taken = false; private var installed = 0; private var test = false
     private val faceStuck = Runnable { endFace(false, "The watch stopped answering at ${((faceSent ?: 0f) * 100).toInt()}%. Check that the watch still works, then try again.") }
-    private val timeout = Runnable { if (state != Link.Ready) fail("Couldn’t connect. Force stop Fastrack Smart World, then try again.") }
+    private val timeout = Runnable { if (state != Link.Ready) { fail("Couldn’t connect. Force stop Fastrack Smart World, then try again."); rejoin() } }
     private val noAnswer = Runnable { if (!answered) { say("No battery answer after 8 seconds"); status = "Connected, but the watch didn’t answer" } }
     private val noReadings = Runnable { say("No readings after 8 seconds"); todayNote = "The watch didn’t send its readings." }
     private val refresh = object : Runnable { override fun run() { askBattery(); ui.postDelayed(this, REFRESH_MS) } }
 
-    fun connect(context: Context) { byItself = false; ui.removeCallbacks(letGo); open(context) }
+    /** True while FS1 X is on the screen. Only then does it connect again by itself. */
+    private var shown = false
+    private var drops = 0
+    private val retry = Runnable { if (shown && Store.keepLink && gatt == null && notices.isEmpty()) { byItself = false; open(app) } }
+    /** Called when FS1 X comes to the screen or leaves it. Coming back joins the watch again if the owner was using it. */
+    fun shown(context: Context, now: Boolean) {
+        app = context.applicationContext; shown = now; ui.removeCallbacks(retry); drops = 0
+        val allowed = android.os.Build.VERSION.SDK_INT < 31 || context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (now && allowed) ui.post(retry)
+    }
+    fun connect(context: Context) { Store.keepLink(true); drops = 0; ui.removeCallbacks(retry); byItself = false; ui.removeCallbacks(letGo); open(context) }
     private fun open(context: Context) {
         if (gatt != null) return
         try {
@@ -146,7 +159,9 @@ object WatchLink {
         } catch (e: SecurityException) { fail("Allow Nearby devices for FS1 X in phone settings") }
     }
 
-    fun disconnect() { notices.clear(); if (gatt != null) { say("Disconnected by you"); fail("Not connected") } }
+    /** The owner ends the connection, so it stays ended until they connect again. */
+    fun disconnect() { Store.keepLink(false); ui.removeCallbacks(retry); close() }
+    fun close() { notices.clear(); if (gatt != null) { say("Connection closed"); fail("Not connected") } }
 
     /** Shows a message on the watch, connecting first if needed. Call it on the main thread. */
     fun notify(context: Context, title: String, text: String) {
@@ -301,7 +316,7 @@ object WatchLink {
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, st: Int, now: Int) = on(g) {
             if (now == BluetoothProfile.STATE_CONNECTED) { say("Connected, status $st"); if (!g.requestMtu(247)) g.discoverServices() }
-            else if (now == BluetoothProfile.STATE_DISCONNECTED) { say("Link closed, status $st"); fail("The watch disconnected (code $st)") }
+            else if (now == BluetoothProfile.STATE_DISCONNECTED) { say("Link closed, status $st"); fail("The watch disconnected (code $st)"); rejoin() }
         }
         override fun onMtuChanged(g: BluetoothGatt, mtu: Int, st: Int) = on(g) { packetSize = mtu; say("Packet size $mtu"); if (state != Link.Ready) g.discoverServices() }
         override fun onServicesDiscovered(g: BluetoothGatt, st: Int) = on(g) {
@@ -328,7 +343,7 @@ object WatchLink {
 
     private fun ready() {
         if (state == Link.Ready) return
-        ui.removeCallbacks(timeout); state = Link.Ready; status = "Connected"; say("Ready"); ui.post(refresh); again(100)
+        ui.removeCallbacks(timeout); state = Link.Ready; status = "Connected"; drops = 0; say("Ready"); ui.post(refresh); again(100)
     }
     private fun heardData(v: ByteArray) {
         if (step == Step.Note && part >= parts.size && WatchProtocol.noticeTaken(v)) { misses = 0; endNotice("The watch took the last message."); return }
@@ -357,6 +372,11 @@ object WatchLink {
         val g = gatt; gatt = null; state = Link.Off; status = why
         try { g?.disconnect(); g?.close() } catch (_: SecurityException) { }
         if (notices.isNotEmpty()) { if (++misses <= 2) again(5000L * misses) else { notices.clear(); noticeNote = "Couldn’t reach the watch, so the last message wasn’t sent."; say(noticeNote) } }
+    }
+    /** Tries again after a lost link, waiting longer each time the watch stays away. */
+    private fun rejoin() {
+        if (!shown || !Store.keepLink || notices.isNotEmpty()) return
+        val wait = Rejoin.wait(drops++); say("Trying again in $wait s"); ui.removeCallbacks(retry); ui.postDelayed(retry, wait * 1000L)
     }
     private fun say(t: String) { log.add(SimpleDateFormat("HH:mm:ss", Locale.US).format(Date()) + "  " + t); if (log.size > 200) log.removeAt(0) }
 }

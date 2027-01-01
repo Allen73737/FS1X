@@ -56,10 +56,10 @@ class MainActivity : ComponentActivity() {
         if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
         i.getStringExtra("open")?.let { Route.app = it }
     }
-    override fun onStart() { super.onStart(); Gate.back(this) }
-    override fun onStop() { if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
+    override fun onStart() { super.onStart(); Gate.back(this); WatchLink.shown(this, true) }
+    override fun onStop() { WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
     fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
-    override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.disconnect(); super.onDestroy() }
+    override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.close(); super.onDestroy() }
 }
 
 fun Context.toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
@@ -87,7 +87,7 @@ private const val SETTINGS = 5
         LivingLight(
             when (screen) { 0 -> Store.face.shape; 1 -> "Veil"; 2 -> "Bloom"; 3 -> "Galaxy"; 4 -> "Aurora"; else -> "Column" },
             if (!woke) 0f else when (screen) { 0 -> 1f; 2 -> if (Chat.messages.isEmpty()) .6f else .35f; 4 -> .15f; else -> .42f },
-            when (screen) { 0 -> .43f; 2 -> .34f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (!woke) .2f else if (screen == 0) .66f else 1f)
+            when (screen) { 0 -> .46f; 2 -> .34f; 3 -> .6f; else -> .5f }, if (working) 4f else 1f, if (!woke) .2f else if (screen == 0) .5f else 1f)
         AnimatedContent(screen, Modifier.fillMaxSize().then(if (Store.locked && !Gate.open) Modifier.clearAndSetSemantics { } else Modifier).statusBarsPadding().imePadding(), transitionSpec = {
             val d = if (targetState > initialState) 1 else -1
             (fadeIn(tween(280, 80)) + scaleIn(spring(.78f, 300f), .88f) + slideInHorizontally(spring(.82f, 300f)) { it / 4 * d }) togetherWith

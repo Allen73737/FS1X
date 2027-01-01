@@ -193,9 +193,9 @@ Header bytes 6-7 are the command number. The reply uses the same number plus 0x8
 | `0110` | Daily reports between two times | From the app |
 | `0112` | Sleep reports | From the app |
 | `0180` | Heart rate history | From the app |
-| `0401` | App notification, 240 bytes | Seen in our recording |
+| `0401` | App notification, 240 bytes | Confirmed. A message sent straight from FS1 X showed on the watch (owner, 1 January 2027) |
 | `03F3` | Watch face file block | Seen in our recording |
-| `AT+TFD` | Find the watch | Confirmed that the watch repeats it back. Whether it buzzes is not checked yet |
+| `AT+TFD` | Find the watch | Confirmed. The watch calls out (owner, 1 January 2027) |
 
 Reading today's values (`0102`), for `ffb1`: `FF FF 42 47 01 00 01 02 00 00 00 00 00 00 00 00 00 00 FD 74`.
 The reply comes on `ffb2` as a header, then pieces that each start with a 2-byte running total. (`0101` replies this way. Seen)
@@ -274,6 +274,7 @@ Fastrack left out an emoji and Hindi vowel signs, but kept Hindi letters. (Seen 
 FS1 X sends none of the commands in this section. The owner has not approved them.
 
 - On 31 December 2026 Fastrack sent nothing for over three minutes and the link stayed open, so the watch does not need a regular message. (Seen once)
+- On 1 January 2027 FS1 X stayed connected for over ten minutes while Fastrack was running in the background. (Seen once)
 - When it connects, Fastrack sends `AT+SPS:AND` (the phone is Android), `AT+GST?`, `AT+BDQ:<key>`, `AT+MTU?` and `AT+MTU:244`. (Seen once)
 - The Fastrack app code calls the `BDQ` value the bind key. Here it is eight digits with a comma in the middle. The watch answered with a single digit. (Matched)
 - The app sends the saved key again if the watch's answer to one of its questions is not `0`. (Matched)
