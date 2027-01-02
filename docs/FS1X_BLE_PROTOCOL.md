@@ -371,6 +371,38 @@ With a black background the marks are drawn once on the background, because blac
 From 2.4 FS1 X stretches the light to the edges of the 410x502 screen, makes the numbers larger and moves the light less between pictures.
 The watch plays at most five pictures a second, so a face on the watch can never be as smooth as Studio. (Matched in the watch program)
 
+## Settings on the watch
+
+Worked out on 2 January 2027 from our two recordings and the Fastrack app's code. FS1 X sends none of these. The owner has not approved them yet.
+
+Sent by Fastrack to this watch on 31 December 2026, each repeated back by the watch (Seen):
+
+| Command | Meaning | Confidence |
+|---|---|---|
+| `AT+STZ:330` | Time zone in minutes ahead of UTC | Seen, name from the app |
+| `AT+SUT:<seconds>` | Clock, as Unix time | Seen, name from the app |
+| `AT+SHM:24` | 24-hour clock, 12 for the other | 24 seen, 12 from the app |
+| `0300`, 80 bytes | Personal details | Seen, name from the app. Not decoded |
+| `0350`, 500 bytes | Five quick replies of 100 bytes | Seen, name from the app |
+
+History that Fastrack asked for and the watch answered, with a start and an end time in header bytes 10-17: `0111` hours, `0113` sleep, `0115` workouts, `0117` sleep now, `0119` own measurements, `0180` heart rate, `0182` oxygen, `0187` stress. Only `0180`, `0182` and `0187` came back with data. (Seen)
+
+Questions that only read a setting. The app builds them like `0102`: the header, nothing else. (From the app, never seen on this watch)
+
+| Question | Reads | Header check | Sets it |
+|---|---|---|---|
+| `0201` | Alarms | `FD 74` | `0301`, 300 bytes, five alarms |
+| `0203` | Sitting reminder | `FD 72` | `0303` |
+| `0205` | Drink water | `FD 70` | `0305` |
+| `0206` | Do not disturb | `FD 6F` | `0306`, 8 bytes: start, end, on |
+| `0207` | Heart checks | `FD 6E` | `0307` |
+| `0208` | Raise to wake | `FD 6D` | `0308`, 8 bytes: start, end, on |
+| `0209` | Goals | `FD 6C` | `0309`, 40 bytes: four switches, steps at 8, calories at 12, distance at 16, time at 20 |
+
+Weather is `0402`, 56 bytes, seven days of 8. There is no question that reads it back. (From the app)
+
+The safe order for any setting: read it, keep the watch's own bytes as a restore point, change one value, read it again and compare.
+
 ## Can the watch's own system be replaced?
 
 Checked on 1 January 2027 by reading the update file for V1.18. Nothing was sent to the watch.
