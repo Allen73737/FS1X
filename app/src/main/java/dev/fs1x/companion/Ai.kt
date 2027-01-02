@@ -26,7 +26,8 @@ enum class Provider(val title: String, val base: String, val keyPage: String) {
     OpenRouter("OpenRouter", "https://openrouter.ai/api/v1", "https://openrouter.ai/keys")
 }
 
-data class Msg(val mine: Boolean, val text: String, val from: String = "")
+/** [offers] are the steps an AI answer came with. */
+data class Msg(val mine: Boolean, val text: String, val from: String = "", val offers: List<Offer> = emptyList())
 class AiError(message: String) : Exception(message)
 
 /** Keys are encrypted with a key that never leaves Android's Keystore. */

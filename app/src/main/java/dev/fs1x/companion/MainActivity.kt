@@ -43,11 +43,18 @@ import java.util.*
 class MainActivity : ComponentActivity() {
     private var voice: TextToSpeech? = null
     private var voiceReady = false
+    /** What happens when the phone has finished speaking. */
+    private var after: (() -> Unit)? = null
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         enableEdgeToEdge(SystemBarStyle.dark(0), SystemBarStyle.dark(0))
         voice = TextToSpeech(applicationContext) { voiceReady = it == TextToSpeech.SUCCESS }
+        voice?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(id: String?) { }
+            override fun onDone(id: String?) { runOnUiThread { val f = after; after = null; if (lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) f?.invoke() } }
+            @Deprecated("Android still asks for it") override fun onError(id: String?) { after = null }
+        })
         if (b == null) take(intent)
         Route.shortcuts(this)
         setContent { Look { Shell() } }
@@ -69,12 +76,12 @@ class MainActivity : ComponentActivity() {
     private companion object { var visible = 0 }
     override fun onStart() { super.onStart(); visible++; PhoneHome.look(this); CoroutineScope(Dispatchers.Main).launch { PhoneApps.load(applicationContext) }; Gate.back(this); WatchLink.shown(this, true); registerReceiver(radio, IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) }
     override fun onStop() { unregisterReceiver(radio); if (--visible == 0) WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
-    fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
+    fun speak(t: String, then: (() -> Unit)? = null) { after = then; if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
     override fun onDestroy() { voice?.shutdown(); if (isFinishing && visible == 0) WatchLink.close(); super.onDestroy() }
 }
 
 fun Context.toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
-fun Context.speak(t: String) { (this as? MainActivity)?.speak(t) }
+fun Context.speak(t: String, then: (() -> Unit)? = null) { (this as? MainActivity)?.speak(t, then) }
 fun Context.open(i: Intent) = try { startActivity(i) } catch (e: Exception) { toast("Your phone can’t open that screen") }
 fun Context.share(t: String) = open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, t), "Share"))
 fun Context.toWrist(title: String, t: String) = toast(if (Store.direct) { WatchLink.notify(this, title, t); "Sending to your watch" } else if (Wrist.send(this, title, t)) "Sent as a phone notification. Your watch shows it if Fastrack passes it on." else "Allow notifications for FS1 X first, in Settings")

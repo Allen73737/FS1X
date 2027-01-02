@@ -492,6 +492,41 @@ class LogicTest {
         assertTrue(r.next(afternoon.timeInMillis + 5 * 86_400_000L) > afternoon.timeInMillis + 5 * 86_400_000L)
     }
 
+    private val friday = java.time.LocalDateTime.of(2027, 1, 1, 12, 0)
+    @Test fun offeredStepsAreTakenOutOfAnswers() {
+        val (text, acts) = Act.split("Good plan.\nDO {\"do\":\"remind\",\"text\":\"Pack bag\",\"at\":\"2027-01-05T17:00\"}\n- DO {\"do\":\"task\",\"list\":\"to do\",\"text\":\"Buy pens\"}\nDO: {\"do\":\"alarm\",\"time\":\"7:05\"}", friday)
+        assertEquals("Good plan.", text); assertEquals(listOf(Act.Remind("Pack bag", millis(java.time.LocalDateTime.of(2027, 1, 5, 17, 0))), Act.AddTask("To do", "Buy pens"), Act.Wake(425, "")), acts)
+        assertEquals(listOf(false, false, true), acts.map { it.away }); assertEquals("DO your best today." to emptyList<Act>(), Act.split("DO your best today.", friday))
+        assertEquals(Act.MOST, Act.split((1..20).joinToString("\n") { "DO {\"do\":\"note\",\"text\":\"n$it\"}" }, friday).second.size)
+    }
+    @Test fun onlyWholeKnownStepsAreOffered() {
+        fun read(s: String) = Act.read(JSONObject(s), friday)
+        for (bad in listOf("""{"do":"pay","text":"x"}""", """{"do":"remind","text":"x","at":"2026-12-31T10:00"}""", """{"do":"remind","text":"x","at":"soon"}""", """{"do":"remind","text":" ","at":"2027-01-05T17:00"}""", """{"do":"remind","text":"x","at":"2050-01-05T17:00"}""", """{"do":"remind","text":"x","at":"2027-01-05T17:00","days":[9]}""",
+            """{"do":"focus","minutes":900}""", """{"do":"alarm","time":"25:00"}""", """{"do":"countdown","name":"x","date":"2026-01-01"}""", """{"do":"call"}""", "{}")) assertNull(bad, read(bad))
+        assertEquals(Act.Remind("Gym", millis(java.time.LocalDateTime.of(2027, 1, 4, 7, 0)), setOf(1)), read("""{"do":"remind","text":"Gym","at":"2026-12-28T07:00","days":[1]}"""))
+        assertEquals(Act.Track("Read", 1), read("""{"do":"habit","name":"Read"}"""))
+    }
+    @Test fun assistantCommands() {
+        val now = Calendar.getInstance().apply { timeInMillis = millis(friday) }; fun at(d: Int, h: Int, m: Int = 0) = millis(java.time.LocalDateTime.of(2027, 1, d, h, m))
+        assertEquals(Quick.Remind("call mum", at(2, 17)), Quick.parse("Remind me to call mum tomorrow at 5", now)); assertEquals(Quick.Remind("pay rent", at(2, 9, 30)), Quick.parse("remind me tomorrow at 9:30 to pay rent", now))
+        assertEquals(Quick.Remind("submit it", at(8, 20)), Quick.parse("remind me to submit it on Friday at 8 pm", now)); assertEquals(Quick.Remind("rest", at(3, 12)), Quick.parse("remind me to rest next Sunday at 12", now)); assertEquals(Quick.Remind("rest", at(1, 17)), Quick.parse("remind me to rest today at 5", now))
+        assertEquals(Quick.Remind("stretch", now.timeInMillis + 1_200_000), Quick.parse("remind me in 20 minutes to stretch", now))
+        assertEquals(Quick.Do(Act.Learn("I run on Sundays")), Quick.parse("Remember about me that I run on Sundays")); assertEquals(Quick.Do(Act.Call("mum")), Quick.parse("Call mum")); assertEquals(Quick.Do(Act.Message("I am late")), Quick.parse("text Riya saying I am late"))
+        assertEquals(Quick.Do(Act.Go("the airport")), Quick.parse("navigate to the airport")); assertEquals(Quick.Do(Act.Wake(390, "")), Quick.parse("wake me up at 6:30 am", now)); assertEquals(Quick.Do(Act.Wake(420, "")), Quick.parse("set an alarm for 7", now))
+        assertEquals(Quick.MyDay, Quick.parse("How does my day look?")); assertEquals(Quick.Missed, Quick.parse("What did I miss?")); assertEquals(Quick.Known, Quick.parse("what do you know about me?"))
+        for (no in listOf("call me later", "call of duty tips", "what's the time in Delhi", "play", "set an alarm for 29")) assertNull(no, Quick.parse(no, now))
+    }
+    @Test fun thePlanFillsTheGaps() {
+        val (day, left) = DayPlan.fit(listOf(Slot(600, 660, "Class", true), Slot(700, 720, "Call", true)), listOf("A", "B", "C"), 30, 575, 790)
+        assertEquals(listOf(Slot(600, 660, "Class", true), Slot(660, 690, "A", false), Slot(700, 720, "Call", true), Slot(720, 750, "B", false), Slot(760, 790, "C", false)), day); assertTrue(left.isEmpty())
+        assertEquals(listOf("B"), DayPlan.fit(emptyList(), listOf("A", "B"), 60, 1200, 1300).second)
+    }
+    @Test fun routinesKeepToTheirDays() {
+        val now = Calendar.getInstance().apply { timeInMillis = millis(friday) }; fun at(d: Int, h: Int) = millis(java.time.LocalDateTime.of(2027, 1, d, h, 0))
+        assertEquals(at(1, 20), Routine(30, "x", 1200).next(now)); assertEquals(at(2, 8), Routine(30, "x", 480).next(now)); assertEquals(at(4, 20), Routine(30, "x", 1200, setOf(1)).next(now))
+        assertTrue(Routines.IDS.none { it in Nudges.IDS || it in 40 until 40 + Tip.entries.size })
+    }
+
     /** Uses the owner's private recording when it is there. It is never in git, so this is skipped elsewhere. */
     @Test fun rebuildsTheRecordedFaceExactly() {
         val f = java.io.File("../captures/face_file.bin"); org.junit.Assume.assumeTrue(f.exists())

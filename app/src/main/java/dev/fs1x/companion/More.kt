@@ -74,14 +74,20 @@ object Morning {
         addAll(days.take(2)); if (open > 0) add(if (open == 1) "1 thing on your lists" else "$open things on your lists")
     }.joinToString(". ") + "."
     suspend fun ring(c: Context) {
+        refresh(); Wrist.send(c, "Good morning", day(c), Alarms.MORNING_ID)
+    }
+    private suspend fun refresh() {
         val old = System.currentTimeMillis() - Store.weatherAt > 3_600_000
         // A slow connection must not hold up the message, so the wait is short and the loading may finish later.
         if (Store.city.isNotEmpty() && old) { val load = CoroutineScope(Dispatchers.Main).async { try { val n = Store.city; Store.setWeather(n, Weather.load(n, Store.place)) } catch (e: AiError) { } }; withTimeoutOrNull(6000) { load.await() } }
+    }
+    /** What the rest of today holds. */
+    fun day(c: Context): String {
         val end = nextAt(0, Calendar.getInstance()); val today = Store.day()
         val plans = ((if (Store.useCalendar) Agenda.today(c) else emptyList()) + Store.reminders.filter { it.at < end }.map { it.at to it.text } + Lessons.starts(Store.lessons, java.time.LocalDateTime.now()).map { (l, t) -> millis(t) to l.name }.filter { it.first < end }).sortedBy { it.first }.map { "${clock(it.first)} ${it.second.take(30)}" }
         val days = Store.events.map { it to it.next(today) - today }.filter { it.second in 0..7 }.sortedBy { it.second }.map { (e, n) -> "${e.name}: ${away(n).lowercase()}" }
         val sky = Store.sky?.takeIf { Store.weatherNow.first.isNotEmpty() }?.let { s -> "${s.temp} ${Weather.sky(s.code).lowercase()}" + (s.days.firstOrNull()?.let { ", up to ${it.high}°" } ?: "") + if ((s.days.firstOrNull()?.rain ?: 0) >= 50) ", rain likely" else "" }
-        Wrist.send(c, "Good morning", text(sky, plans, days, Store.tasks.count { !it.done }), Alarms.MORNING_ID)
+        return text(sky, plans, days, Store.tasks.count { !it.done })
     }
 }
 

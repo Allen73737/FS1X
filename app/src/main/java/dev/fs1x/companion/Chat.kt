@@ -13,9 +13,13 @@ object Chat {
     var busy by mutableStateOf(false); private set
     var council by mutableStateOf(false)
 
-    private fun context(c: Context): String = buildString {
-        append("You are the assistant in FS1 X, a smartwatch companion app. Answer in plain, friendly words, in at most ${if (Store.wristAnswers && Store.direct) "25 words, because the answer is shown on a small watch" else "60 words unless asked for more"}. ")
-        append("You cannot send messages, make calls, pay or read health data. Never diagnose medical problems. ${Ai.DATA_RULE}\nNow: ${dayClock(System.currentTimeMillis())}.")
+    /** [short] is for an answer that goes to the wrist. [steps] lets the AI offer things to do. */
+    fun context(c: Context, short: Boolean = Store.wristAnswers && Store.direct, steps: Boolean = true): String = buildString {
+        append("You are the assistant in FS1 X, a smartwatch companion app. Answer in plain, friendly words, in at most ${if (short) "25 words, because the answer is shown on a small watch" else "60 words unless asked for more"}. ")
+        append("You cannot send messages, make calls, pay or read health data${if (steps) "; the message and call steps only open the phone’s own app" else ""}. Never diagnose medical problems. ${Ai.DATA_RULE}\nNow: ${dayClock(System.currentTimeMillis())}, ${java.time.LocalDate.now()}.")
+        if (steps) append("\n" + Act.RULES)
+        if (Store.facts.isNotEmpty()) append("\nAbout the user:\n" + Store.facts.joinToString("\n") { "- ${it.text}" })
+        if (Store.useDay) append(myDay())
         if (Store.useNotes && Store.notes.isNotEmpty()) append("\nThe user's saved notes:\n" + Store.notes.take(80).joinToString("\n") { "- [${dayClock(it.id)}] ${it.text.take(400)}" })
         if (Store.useCalendar) Agenda.today(c).takeIf { it.isNotEmpty() }?.let { l -> append("\nToday's calendar:\n" + l.joinToString("\n") { "- ${clock(it.first)} ${it.second}" }) }
         if (Store.useCalendar && Store.reminders.isNotEmpty()) append("\nReminders:\n" + Store.reminders.joinToString("\n") { "- ${dayClock(it.at)} ${it.text}" })
@@ -25,7 +29,10 @@ object Chat {
     suspend fun send(c: Context, input: String, image: Bitmap? = null): String? {
         val q = input.trim().take(4000)
         if (q.isEmpty() || busy) return null
+        val open = messages.lastOrNull()?.offers.orEmpty().filter { it.done.isEmpty() && !it.act.away }
         messages.add(Msg(true, q))
+        // A plain yes takes the steps offered just before it. Steps that open another app still need a tap.
+        if (image == null && open.isNotEmpty() && YES.matches(q)) return reply(open.joinToString(" ") { it.take(c) }, "FS1 X")
         if (image == null) Quick.parse(q)?.let { act(c, it) }?.let { return reply(it, "FS1 X") }
         val who = if (council && image == null) Provider.entries.filter { Ai.ready(it) } else listOf(Store.provider)
         if (who.none { Ai.ready(it) }) return reply("Add an AI key and choose a model in Settings first. Notes, reminders, lists, sums, conversions, weather, spending, your next class, timers, workouts and habits work without one.", "FS1 X")
@@ -33,12 +40,15 @@ object Chat {
         try {
             val history = messages.filter { it.from != "FS1 X" && it.from != "error" }.takeLast(if (council) 1 else 12)
             val answers = coroutineScope { who.map { p -> async { p to try { Ai.ask(c, context(c), history, image, p) to true } catch (e: AiError) { e.message!! to false } } }.awaitAll() }
-            answers.forEach { (p, a) -> messages.add(Msg(false, a.first, if (a.second) p.title else "error")) }
-            val best = answers.firstOrNull { it.second.second }
-            if (best != null && Store.wristAnswers && Store.direct) WatchLink.notify(c, Store.model(best.first).substringAfterLast('/').take(24), best.second.first)
-            return best?.second?.first
+            val read = answers.map { (p, a) -> if (a.second) Act.split(a.first).let { (t, acts) -> Msg(false, t, p.title, acts.map(::Offer)) } else Msg(false, a.first, "error") }; messages.addAll(read)
+            val i = answers.indexOfFirst { it.second.second }; val best = read.getOrNull(i) ?: return null
+            if (Store.wristAnswers && Store.direct) WatchLink.notify(c, Store.model(answers[i].first).substringAfterLast('/').take(24), best.text)
+            val can = best.offers.filter { !it.act.away }; return if (can.isEmpty()) best.text else best.text + "\nI can do this: " + can.joinToString(". ") { it.act.label } + ". Say yes to do it."
         } finally { busy = false }
     }
+    private val YES = Regex("(?:yes|yeah|yep|ok|okay|sure)?(?:,? ?(?:please|do it|do all|do them|do that|go ahead))?[.!]?", RegexOption.IGNORE_CASE)
+    /** The commands that only tell something. Routines may use these and no others. */
+    fun look(c: Context, text: String): String? = Quick.parse(text)?.takeIf { it is Quick.Say || it is Quick.ReadList || it is Quick.Until || it in listOf(Quick.Outside, Quick.Battery, Quick.Steps, Quick.MonthSpent, Quick.NextClass, Quick.MyDay, Quick.Missed) }?.let { act(c, it) }
     private fun reply(t: String, from: String): String { messages.add(Msg(false, t, from)); return t }
     private fun list(said: String): String = when (val n = said.trim().lowercase()) { "to do", "to-do", "todo" -> "To do"; "shopping" -> "Shopping"; else -> Store.tasks.firstOrNull { it.list.equals(n, true) }?.list ?: n.replaceFirstChar(Char::uppercase) }
     /** Does what was asked. Null when it isn't something FS1 X has, so the AI may answer instead. */
@@ -46,6 +56,10 @@ object Chat {
         Quick.Coin -> if ((0..1).random() == 0) "Heads." else "Tails."
         Quick.Dice -> "You rolled ${(1..6).random()}."
         is Quick.Say -> q.text
+        is Quick.Do -> q.act.run(c)
+        Quick.MyDay -> Morning.day(c)
+        Quick.Missed -> Store.summaries.filter { System.currentTimeMillis() - it.at < 12 * 3_600_000L }.take(4).let { l -> if (l.isEmpty()) "No message summaries in the last 12 hours." else l.joinToString("\n") { "${it.who.ifEmpty { it.app }}: ${it.text}" } }
+        Quick.Known -> if (Store.facts.isEmpty()) "Nothing yet. Say “remember about me that I run on Sundays”." else Store.facts.joinToString("\n") { it.text }
         Quick.Outside -> if (Store.weatherNow.first.isEmpty()) "I don’t have recent weather. Open Weather in Apps to load it." else "${Store.weather.first}, ${Store.weather.second}." + (Store.sky?.let { s -> Weather.rainAt(s) }?.let { " Rain is likely around ${it.at}." } ?: "")
         is Quick.AddTo -> { val l = list(q.list); Store.addTask(l, q.text); "Added to $l: ${q.text}." }
         is Quick.ReadList -> { val l = list(q.list); if (Store.tasks.none { it.list == l }) null else Store.tasks.filter { it.list == l && !it.done }.let { if (it.isEmpty()) "Everything on $l is done." else "$l: " + it.joinToString(", ") { t -> t.text } + "." } }

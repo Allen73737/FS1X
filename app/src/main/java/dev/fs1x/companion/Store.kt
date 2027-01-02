@@ -62,6 +62,8 @@ object Store {
     val nudges = mutableStateListOf<Nudge>()
     val people = mutableStateListOf<Person>()
     val missions = mutableStateListOf<Mission>()
+    val facts = mutableStateListOf<Fact>()
+    val routines = mutableStateListOf<Routine>()
     /** Copies of the watch's own settings, oldest first. */
     val points = mutableStateListOf<WatchPoint>()
     /** What the coach may say. */
@@ -121,6 +123,7 @@ object Store {
     val welcomed get() = seen || batteryAt > 0 || notes.isNotEmpty() || keys.isNotEmpty()
     var useNotes by mutableStateOf(false); private set
     var useCalendar by mutableStateOf(false); private set
+    var useDay by mutableStateOf(false); private set
     var spoken by mutableStateOf(false); private set
     var city by mutableStateOf(""); private set
     var weather by mutableStateOf("" to ""); private set
@@ -162,6 +165,8 @@ object Store {
         nudges.fill("nudges") { Nudge(it.getInt("id").also { n -> require(n in Nudges.IDS) }, it.getString("text"), it.getInt("every").coerceIn(5, 1439), it.getInt("from").coerceIn(0, 1439), it.getInt("to").coerceIn(0, 1439), it.optBoolean("on", true)) }
         people.fill("people") { Person(it.getLong("id"), it.getString("name"), it.getJSONArray("facts").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { f -> f.getLong(0) to f.getString(1) } } }) }
         missions.fill("missions") { Mission(it.getLong("id"), it.getString("name"), it.getInt("minutes").coerceIn(1, 180), it.optBoolean("silence"), it.optString("sound")) }
+        facts.fill("facts") { Fact(it.getLong("id"), it.getString("text")) }
+        routines.fill("routines") { Routine(it.getInt("id").also { n -> require(n in Routines.IDS) }, it.getString("text"), it.getInt("minute").coerceIn(0, 1439), it.getJSONArray("days").let { a -> (0 until a.length()).map { i -> a.getInt(i).also { d -> require(d in 1..7) } }.toSet() }, it.optBoolean("on", true)) }
         points.fill("points") { j -> WatchPoint(j.getLong("at"), j.getJSONObject("replies").let { r -> r.keys().asSequence().associate { it.toInt() to r.getString(it) } }) }
         tips = tipsIn("tips"); settled = p.getStringSet("settled", emptySet())!!.toSet()
         lessonLead = p.getInt("lessonLead", 0); budget = p.getLong("budget", 0); sign = p.getString("sign", "₹")!!
@@ -185,7 +190,7 @@ object Store {
         summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false); keepLink = p.getBoolean("keepLink", false)
         live = p.getStringSet("live", emptySet())!!.toSet(); wristAnswers = p.getBoolean("wristAnswers", false)
         calls = p.getBoolean("calls", false); alwaysWords = p.getString("alwaysWords", "")!!; neverWords = p.getString("neverWords", "")!!
-        useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
+        useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); useDay = p.getBoolean("useDay", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
         place = p.getString("place", "")!!.split("|").takeIf { it.size == 3 }?.let { l -> Place(l[2], l[0].toDoubleOrNull() ?: return@let null, l[1].toDoubleOrNull() ?: return@let null) }
         sky = place?.let { x -> try { Weather.read(p.getString("forecast", "")!!, x) } catch (e: Exception) { null } }
@@ -298,6 +303,13 @@ object Store {
     fun addMission(name: String, minutes: Int, silence: Boolean, sound: String) { missions.add(Mission(fresh(missions.map { it.id }), name.trim(), minutes, silence, sound)); saveMissions() }
     fun removeMission(m: Mission) { missions.removeAll { it.id == m.id }; saveMissions() }
     private fun saveMissions() = put("missions", missions.map { JSONObject().put("id", it.id).put("name", it.name).put("minutes", it.minutes).put("silence", it.silence).put("sound", it.sound) })
+    fun learn(text: String) { if (text.isNotBlank() && facts.none { it.text.equals(text.trim(), true) }) { facts.add(Fact(fresh(facts.map { it.id }), text.trim().take(200))); while (facts.size > 60) facts.removeAt(0); saveFacts() } }
+    fun forget(f: Fact) { facts.removeAll { it.id == f.id }; saveFacts() }
+    private fun saveFacts() = put("facts", facts.map { JSONObject().put("id", it.id).put("text", it.text) })
+    fun addRoutine(text: String, minute: Int, days: Set<Int>) { val id = Routines.IDS.firstOrNull { i -> routines.none { it.id == i } } ?: return; val r = Routine(id, text.trim(), minute, days); routines.add(r); saveRoutines(); Routines.set(app, r) }
+    fun setRoutine(r: Routine) { val i = routines.indexOfFirst { it.id == r.id }; if (i >= 0) { routines[i] = r; saveRoutines(); Routines.set(app, r) } }
+    fun removeRoutine(r: Routine) { routines.removeAll { it.id == r.id }; saveRoutines(); Alarms.cancel(app, r.id) }
+    private fun saveRoutines() = put("routines", routines.map { JSONObject().put("id", it.id).put("text", it.text).put("minute", it.minute).put("days", JSONArray(it.days.sorted())).put("on", it.on) })
     /** Keeps the first copy for good, and the newest five. The same settings again are not kept twice. */
     fun addPoint(w: WatchPoint) { if (points.lastOrNull()?.replies == w.replies) return; points.add(w); while (points.size > 6) points.removeAt(1); put("points", points.map { x -> JSONObject().put("at", x.at).put("replies", JSONObject(x.replies.mapKeys { it.key.toString() })) }) }
     fun tip(t: Tip, on: Boolean) { tips = if (on) tips + t else tips - t; p.edit().putStringSet("tips", tips.map { it.name }.toSet()).apply(); Coach.set(app) }
@@ -322,6 +334,7 @@ object Store {
     fun direct(v: Boolean) { direct = v; flag("direct", v) }
     fun notesInChat(v: Boolean) { useNotes = v; flag("useNotes", v) }
     fun calendarInChat(v: Boolean) { useCalendar = v; flag("useCalendar", v); Coach.set(app) }
+    fun dayInChat(v: Boolean) { useDay = v; flag("useDay", v) }
     fun speakReplies(v: Boolean) { spoken = v; flag("spoken", v) }
     fun setWeather(c: String, w: Sky) {
         city = c; weather = w.temp to w.words; weatherAt = System.currentTimeMillis(); place = w.place; sky = w
@@ -334,7 +347,7 @@ object Store {
         focusFrom = if (ends > 0) now else 0; focusEnds = ends; focusSilenced = silenced
         p.edit().putLong("focusFrom", focusFrom).putLong("focusEnds", ends).putBoolean("focusSilenced", silenced).apply()
     }
-    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points"); private val OBJECTS = listOf("days", "face", "focusDays")
+    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points", "facts", "routines"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points", "facts", "routines"); private val OBJECTS = listOf("days", "face", "focusDays")
     /** Everything worth moving to another phone. Message summaries and AI keys are left out on purpose. */
     fun backup(): String = JSONObject().put("fs1x", 1).put("goal", goal).put("budget", budget).put("sign", sign).put("lessonLead", lessonLead).also { j ->
         LISTS.forEach { k -> j.put(k, JSONArray(p.getString(k, "[]"))) }; OBJECTS.forEach { k -> j.put(k, JSONObject(p.getString(k, "{}")!!)) }
@@ -344,19 +357,19 @@ object Store {
         val j = try { JSONObject(text) } catch (e: Exception) { return false }
         if (j.optInt("fs1x") != 1) return false
         val lists = LISTS.associateWith { j.optJSONArray(it) ?: if (it in OLDER) JSONArray() else return false }; val objects = OBJECTS.associateWith { j.optJSONObject(it) ?: if (it == "focusDays") JSONObject() else return false }
-        val old = backup(); val before = reminders.map { it.id } + nudges.map { it.id }
+        val old = backup(); val before = reminders.map { it.id } + nudges.map { it.id } + routines.map { it.id }
         fun write(l: Map<String, JSONArray>, o: Map<String, JSONObject>, g: Int) { p.edit().apply { l.forEach { (k, v) -> putString(k, v.toString()) }; o.forEach { (k, v) -> putString(k, v.toString()) }; putInt("goal", g.coerceIn(1000, 50_000)) }.apply(); read() }
         write(lists, objects, j.optInt("goal", 8000))
-        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges, people, missions, points).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size
+        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges, people, missions, points, facts, routines).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size && routines.map { it.id }.distinct().size == routines.size
         if (!whole) { val o = JSONObject(old); write(LISTS.associateWith(o::getJSONArray), OBJECTS.associateWith(o::getJSONObject), o.getInt("goal")); return false }
         before.forEach { Alarms.cancel(app, it) }
-        limit(j.optLong("budget").coerceAtLeast(0)); currency(j.optString("sign", "₹").take(3)); warnLessons(j.optInt("lessonLead").coerceIn(0, 60)); nudges.forEach { Nudges.set(app, it) }
+        limit(j.optLong("budget").coerceAtLeast(0)); currency(j.optString("sign", "₹").take(3)); warnLessons(j.optInt("lessonLead").coerceIn(0, 60)); nudges.forEach { Nudges.set(app, it) }; routines.forEach { Routines.set(app, it) }
         // A reminder whose time has passed is not rung late: a daily one moves on, the rest go.
         val now = System.currentTimeMillis(); val next = reminders.mapNotNull { if (it.at > now) it else if (it.daily) it.copy(at = it.next(now)) else null }.sortedBy { it.at }
         reminders.clear(); reminders.addAll(next); saveReminders(); next.forEach { Alarms.set(app, it) }; HomeWidget.refresh(app); return true
     }
     fun wipe() {
-        (reminders.map { it.id } + nudges.map { it.id }).forEach { Alarms.cancel(app, it) }; Alarms.cancel(app, Alarms.WAY_OUT_ID); Focus.stop(app)
+        (reminders.map { it.id } + nudges.map { it.id } + routines.map { it.id }).forEach { Alarms.cancel(app, it) }; Alarms.cancel(app, Alarms.WAY_OUT_ID); Focus.stop(app)
         p.edit().clear().apply(); Vault.clear(app); FaceArt.tidyPhotos(emptySet()); Chat.messages.clear(); read(); Morning.set(app); Lessons.set(app); Coach.set(app); HomeWidget.refresh(app)
     }
 }

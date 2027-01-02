@@ -66,6 +66,7 @@ class AlarmReceiver : BroadcastReceiver() {
             val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Morning.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }
             return
         }
+        if (id in Routines.IDS) { val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Routines.ring(c, id); if (Store.direct) delay(8000) } finally { r.finish() } }; return }
         if (id == Alarms.COACH_ID) { val r = goAsync(); CoroutineScope(Dispatchers.Main).launch { try { Coach.ring(c); if (Store.direct) delay(8000) } finally { r.finish() } }; return }
         if (Store.direct) { val r = goAsync(); android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({ r.finish() }, 8000) } // time to reach the watch
         if (id == Alarms.FOCUS_ID) { if (Store.focusEnds > 0) { Focus.stop(c); Wrist.send(c, "Focus finished", "Time for a break.") }; return }
@@ -84,7 +85,7 @@ class BootReceiver : BroadcastReceiver() {
         if (i.action !in listOf(Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIMEZONE_CHANGED, Intent.ACTION_TIME_CHANGED)) return
         Store.reminders.toList().forEach { Alarms.set(c, it) }
         if (Store.focusEnds > 0) Alarms.at(c, Alarms.FOCUS_ID, Store.focusEnds)
-        Store.wayOutAt.let { if (it > System.currentTimeMillis()) Alarms.at(c, Alarms.WAY_OUT_ID, it) }; Morning.set(c); Coach.set(c); Lessons.set(c); Store.nudges.toList().forEach { Nudges.set(c, it) }
+        Store.wayOutAt.let { if (it > System.currentTimeMillis()) Alarms.at(c, Alarms.WAY_OUT_ID, it) }; Morning.set(c); Coach.set(c); Lessons.set(c); Store.nudges.toList().forEach { Nudges.set(c, it) }; Store.routines.toList().forEach { Routines.set(c, it) }
     }
 }
 
@@ -108,14 +109,17 @@ object Focus {
 object Agenda {
     fun allowed(c: Context) = c.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
     /** What is left of today, as (start time, title). */
-    fun today(c: Context): List<Pair<Long, String>> {
+    fun today(c: Context): List<Pair<Long, String>> = read(c, "").map { it.first to it.third }
+    /** The same as (start, end, title), without things that last the whole day. */
+    fun spans(c: Context) = read(c, CalendarContract.Instances.ALL_DAY + " = 0")
+    private fun read(c: Context, only: String): List<Triple<Long, Long, String>> {
         if (!allowed(c)) return emptyList()
         val now = System.currentTimeMillis()
         val end = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59) }.timeInMillis
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon().let { ContentUris.appendId(it, now); ContentUris.appendId(it, end); it.build() }
         return try {
-            c.contentResolver.query(uri, arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.TITLE), null, null, CalendarContract.Instances.BEGIN)?.use {
-                buildList { while (it.moveToNext() && size < 12) add(it.getLong(0) to (it.getString(1) ?: "Busy")) }
+            c.contentResolver.query(uri, arrayOf(CalendarContract.Instances.BEGIN, CalendarContract.Instances.END, CalendarContract.Instances.TITLE), only.ifEmpty { null }, null, CalendarContract.Instances.BEGIN)?.use {
+                buildList { while (it.moveToNext() && size < 12) add(Triple(it.getLong(0), it.getLong(1), it.getString(2) ?: "Busy")) }
             } ?: emptyList()
         } catch (e: Exception) { emptyList() }
     }
@@ -219,12 +223,18 @@ sealed class Quick {
     data class Spent(val amount: Long, val on: String) : Quick()
     data object MonthSpent : Quick()
     data object NextClass : Quick()
+    data object MyDay : Quick()
+    data object Missed : Quick()
+    data object Known : Quick()
+    /** One step from the assistant's own list. */
+    data class Do(val act: Act) : Quick()
     /** An answer that was worked out here, such as a sum. */
     data class Say(val text: String) : Quick()
 
     companion object {
         fun parse(input: String, now: Calendar = Calendar.getInstance()): Quick? {
             val s = input.trim().trimEnd('.', '!')
+            Regex("^(?:remember|note) about me(?: that)?[:,]?\\s+(.{2,200})$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.Learn(it.groupValues[1])) }
             Regex("^(?:save (?:a )?note|note|remember)(?: that)?[:,]?\\s+(.+)", RegexOption.IGNORE_CASE).find(s)?.let { return SaveNote(it.groupValues[1]) }
             val plain = s.trimEnd('?').lowercase()
             if (Regex("(?:find|ring|where is|where's|where’s) my watch").matches(plain)) return FindWatch
@@ -241,6 +251,16 @@ sealed class Quick {
             Regex("^(?:i )?(?:just )?(?:spent|paid) (?:[₹$€£]|rs\\.?)? ?([\\d,]+(?:\\.\\d{1,2})?)(?: ?(?:rupees|rs|dollars|euros|pounds))? (?:on|for) (.{1,60})$", RegexOption.IGNORE_CASE).find(s)?.let { m -> Money.read(m.groupValues[1])?.let { return Spent(it, m.groupValues[2]) } }
             if (Regex("how much (?:have i spent|did i spend)(?: this month)?").matches(plain)) return MonthSpent
             if (Regex("(?:(?:what is|what's|what’s|when is|when's|when’s) )?(?:my |the )?next (?:class|lesson)").matches(plain)) return NextClass
+            if (Regex("(?:what(?: is|'s|’s) (?:on )?(?:my day|today|on today|next)|how (?:does|is) my day(?: look(?:ing)?)?|brief me)").matches(plain)) return MyDay
+            if (Regex("what did i miss|(?:what(?: is|'s|’s) new|catch me up)").matches(plain)) return Missed
+            if (Regex("what do you (?:know|remember) about me").matches(plain)) return Known
+            Regex("^(?:show|tell|send) (?:on |to )?my watch[:,]? (.{1,160})$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.ToWrist(it.groupValues[1])) }
+            Regex("^(?:call|phone|dial) (?!me\\b|it\\b|of\\b|my watch)(?:my )?(.{2,40})$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.Call(it.groupValues[1])) }
+            Regex("^(?:text|message|whatsapp) (?:.{2,30}?)(?: saying| that|:) (.+)$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.Message(it.groupValues[1])) }
+            Regex("^(?:navigate to|directions to|take me to|how do i get to) (.{2,120})$", RegexOption.IGNORE_CASE).find(s.trimEnd('?'))?.let { return Do(Act.Go(it.groupValues[1])) }
+            Regex("^(?:search (?:the web|google|online) for|google) (.{2,120})$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.Find(it.groupValues[1])) }
+            Regex("^play (.{2,80})$", RegexOption.IGNORE_CASE).find(s)?.let { return Do(Act.Play(it.groupValues[1])) }
+            Regex("^(?:wake me(?: up)?|set an? alarm)(?: for| at)? (\\d{1,2}(?:[:.]\\d{2})? ?(?:[ap]\\.?m\\.?)?)$", RegexOption.IGNORE_CASE).find(s)?.let { m -> minuteOf(m.groupValues[1], now)?.let { return Do(Act.Wake(it, "")) } }
             answer(plain)?.let { return Say(it) }
             Regex("start (?:a |my |an? evening |a morning )?(?:new )?(walk|run|cycle|gym|yoga|sport)(?: workout| session)?").matchEntire(plain)?.let { return Train(it.groupValues[1].replaceFirstChar(Char::uppercase)) }
             Regex("(?:start|begin) (?:my |the |a )?(.{2,24}) mission").matchEntire(plain)?.let { return Begin(it.groupValues[1]) }
@@ -256,6 +276,19 @@ sealed class Quick {
                 val days = when (val w = d.lowercase()) { "day" -> emptySet(); "weekday" -> (1..5).toSet(); "weekend" -> setOf(6, 7); else -> setOf(java.time.DayOfWeek.valueOf(w.uppercase()).value) }
                 return Repeat(t.trim(), Reminder(0, t, at, true, days).fit().at, days)
             }
+            // "remind me tomorrow at 5 to call" and "remind me to call on Friday at 5 pm"
+            val day = "(?:on )?(today|tomorrow|(?:next )?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))"
+            (Regex("^remind me $day $hour (?:to )?(.+)$", RegexOption.IGNORE_CASE).find(s)?.destructured?.let { (d, h, t) -> Triple(d, h, t) } ?: Regex("^remind me (?:to )?(.+?) $day $hour$", RegexOption.IGNORE_CASE).find(s)?.destructured?.let { (t, d, h) -> Triple(d, h, t) })?.let { (d, h, t) ->
+                val word = d.lowercase().removePrefix("next ").trim()
+                if (word == "today") return (parse("remind me to x at ${h.trim()}", now) as? Remind)?.let { Remind(t.trim(), it.at) }
+                val m = minuteOf(h, now) ?: return null
+                val at = (now.clone() as Calendar).apply {
+                    do add(Calendar.DAY_OF_YEAR, 1) while (word != "tomorrow" && (get(Calendar.DAY_OF_WEEK) + 5) % 7 + 1 != java.time.DayOfWeek.valueOf(word.uppercase()).value)
+                    set(Calendar.HOUR_OF_DAY, m / 60); set(Calendar.MINUTE, m % 60); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+                }
+                return Remind(t.trim(), at.timeInMillis)
+            }
+            Regex("^remind me in (\\d{1,4} ?(?:min\\w*|hours?|hrs?)) (?:to )?(.+)$", RegexOption.IGNORE_CASE).find(s)?.destructured?.let { (n, t) -> return parse("remind me to $t in $n", now) }
             Regex("^remind me (?:to )?(.+?) in (\\d{1,4}) ?(min\\w*|hours?|hrs?)$", RegexOption.IGNORE_CASE).find(s)?.let {
                 val (what, n, unit) = it.destructured
                 return Remind(what, now.timeInMillis + n.toLong() * if (unit.startsWith("h", true)) 3_600_000L else 60_000L)
@@ -273,6 +306,11 @@ sealed class Quick {
                 return Remind(what, t.timeInMillis)
             }
             return null
+        }
+        /** A time said for another day, in minutes after midnight. Without am or pm, 7 to 11 is the morning and 1 to 6 the afternoon. */
+        private fun minuteOf(h: String, now: Calendar): Int? {
+            val early = (now.clone() as Calendar).apply { set(Calendar.HOUR_OF_DAY, 6); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 0) }
+            return (parse("remind me to x at ${h.trim()}", early) as? Remind)?.let { local(it.at).run { this.hour * 60 + minute } }
         }
         /** Conversions such as "5 km to miles" and sums such as "15% of 240". Null for anything else. */
         private fun answer(plain: String): String? {

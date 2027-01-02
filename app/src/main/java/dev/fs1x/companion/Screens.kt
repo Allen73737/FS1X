@@ -79,18 +79,25 @@ import java.util.*
 fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{1,2}[.)])\\s+(.+)$").find(it)?.groupValues?.get(1)?.replace("**", "")?.trim() }.filter { it.isNotEmpty() }.take(30)
 @Composable fun AssistantScreen() {
     val c = LocalContext.current; val scope = rememberCoroutineScope(); val list = rememberLazyListState(); var text by rememberSaveable { mutableStateOf("") }
-    fun send(q: String) { if (q.isBlank() || Chat.busy) return; text = ""; scope.launch { Chat.send(c, q)?.let { if (Store.spoken) c.speak(it) } } }
-    val talk = rememberSpeech { send(it) }
+    // Hands-free: the answer is spoken, then the phone listens again. Saying nothing, "stop" or "thanks" ends it.
+    var hands by rememberSaveable { mutableStateOf(false) }; val again = remember { arrayOf({}) }
+    DisposableEffect(Unit) { onDispose { again[0] = {} } }
+    fun send(q: String, heard: Boolean = false) {
+        if (q.isBlank() || Chat.busy) return
+        if (heard && hands && Regex("(?:stop|thanks|thank you|that is all|that's all|bye)[.!]?", RegexOption.IGNORE_CASE).matches(q.trim())) { hands = false; return }
+        text = ""; scope.launch { Chat.send(c, q)?.let { if (hands && heard) c.speak(it) { again[0]() } else if (Store.spoken) c.speak(it) } }
+    }
+    val talk = rememberSpeech { send(it, true) }; SideEffect { again[0] = talk }
     LaunchedEffect(Chat.messages.size, Chat.busy) { if (Chat.messages.isNotEmpty()) list.animateScrollToItem(Chat.messages.size) }
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 14.dp).aboveDock()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Assistant", Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium)
-            if (Provider.entries.count { Ai.ready(it) } > 1) Choice("Council", Chat.council) { Chat.council = !Chat.council }
             if (Chat.messages.isNotEmpty()) TextButton({ Chat.messages.clear() }) { Text("Clear") }
         }
+        Wrap { Choice("Hands-free", hands) { hands = !hands; if (hands) talk() }; if (Provider.entries.count { Ai.ready(it) } > 1) Choice("Council", Chat.council) { Chat.council = !Chat.council } }
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
             if (Chat.messages.isEmpty()) item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.fillMaxWidth().height(330.dp), Alignment.Center) { Text("What do you need?", fontSize = 30.sp, fontWeight = FontWeight(500)) }
-                listOf("Remind me to drink water in 30 minutes", "Note: my project idea", "Start a walk", "Find my watch", "Plan my evening").forEach { q -> Quiet(q) { send(q) } } } }
+                listOf("Remind me to drink water in 30 minutes", "Note: my project idea", "Start a walk", "How does my day look?", "Plan my evening").forEach { q -> Quiet(q) { send(q) } } } }
             itemsIndexed(Chat.messages) { i, m ->
                 val k = remember { androidx.compose.animation.core.Animatable(if (i == Chat.messages.lastIndex) 0f else 1f) }; LaunchedEffect(Unit) { k.animateTo(1f, androidx.compose.animation.core.spring(.62f, 260f)) }
                 Box(Modifier.fillMaxWidth().graphicsLayer { val s = .7f + .3f * k.value; scaleX = s; scaleY = s; alpha = k.value.coerceIn(0f, 1f); transformOrigin = androidx.compose.ui.graphics.TransformOrigin(if (m.mine) 1f else 0f, 1f) }, if (m.mine) Alignment.CenterEnd else Alignment.CenterStart) {
@@ -98,6 +105,7 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
                         if (m.from.isNotEmpty() && m.from != "error") Small(m.from)
                         SelectionContainer { Text(m.text, color = if (m.mine) Deep else if (m.from == "error") MaterialTheme.colorScheme.error else androidx.compose.ui.graphics.Color.White) }
                         if (!m.mine && m.from != "error" && m.from != "FS1 X") Row { TextButton({ c.toWrist("Assistant", m.text) }) { Text("To wrist") }; TextButton({ Store.addNote(m.text); c.toast("Saved to notes") }) { Text("Save") }; TextButton({ c.speak(m.text) }) { Text("Speak") }; val found = remember(m.text) { points(m.text) }; if (found.size > 1) TextButton({ found.forEach { Store.addTask("To do", it) }; c.toast("${found.size} things added to To do") }) { Text("To list") } }
+                        Offers(m.offers)
                     }
                 }
             }
@@ -230,7 +238,7 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
             if (note.isNotEmpty()) Small(note, Cream)
             if (models.isNotEmpty()) { Input(find, "Find a model") { find = it }; models.filter { it.contains(find, true) }.take(25).forEach { m -> Text(m, Modifier.fillMaxWidth().clickable { Store.setModel(p, m); models = emptyList(); note = "Using $m" }.padding(vertical = 12.dp)) } }
         }
-        Tile { Head("Assistant"); Toggle("Speak replies aloud", null, Store.spoken) { Store.speakReplies(it) }; Toggle("Let it read my notes", "Sent to your AI provider with each question.", Store.useNotes) { Store.notesInChat(it) } }
+        Tile { Head("Assistant"); Toggle("Speak replies aloud", null, Store.spoken) { Store.speakReplies(it) }; Toggle("Let it read my notes", "Sent to your AI provider with each question.", Store.useNotes) { Store.notesInChat(it) }; Small("What it knows about you and your day is under Apps, About me.") }
         Tile {
             Head("Morning summary"); Toggle("Send one each morning", "Your calendar, reminders, countdowns and the weather. It is put together on this phone, without AI.", Store.morningOn) { if (it && !Wrist.allowed(c) && !Store.direct) c.toast("Allow notifications for FS1 X first"); Store.morning(it) }
             if (Store.morningOn) Wrap { Quiet("At ${minuteText(Store.morningAt)}") { c.pickTime(Store.morningAt) { Store.morning(true, it) } }; Quiet("Try it now") { scope.launch { Morning.ring(c) } } }
@@ -247,7 +255,7 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
         Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery, today’s readings and its settings, set its clock, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X ${c.packageManager.getPackageInfo(c.packageName, 0).versionName}, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
-        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps, steps and copies of the watch’s settings, but not your messages or AI keys. Anyone with the file can read it.")
+        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, what the assistant knows about you, routines, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps, steps and copies of the watch’s settings, but not your messages or AI keys. Anyone with the file can read it.")
             Wrap { Go("Save a backup") { save.launch("FS1X backup.json") }; Quiet("Restore a backup") { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }; Quiet("Delete everything") { wipe = true } }
     }
     found?.let { text -> AlertDialog({ found = null }, { TextButton({ found = null; c.toast(if (Store.restore(text)) "Backup restored" else "That isn’t a complete FS1 X backup. Nothing was changed.") }) { Text("Restore") } }, dismissButton = { TextButton({ found = null }) { Text("Cancel") } }, title = { Text("Restore this backup?") }, text = { Text("It replaces your current notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps and step history.") }) }
