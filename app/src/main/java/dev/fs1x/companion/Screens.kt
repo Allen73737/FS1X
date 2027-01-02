@@ -239,6 +239,7 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
             Head("Quiet hours"); Toggle("No messages on my wrist", "Summaries are still kept in Messages. Reminders you set yourself still arrive.", Store.quietOn) { Store.quiet(it) }
             if (Store.quietOn) { Wrap { Quiet("From ${minuteText(Store.quietFrom)}") { c.pickTime(Store.quietFrom) { Store.quiet(true, from = it) } }; Quiet("Until ${minuteText(Store.quietTo)}") { c.pickTime(Store.quietTo) { Store.quiet(true, to = it) } } }; Small("This only covers messages FS1 X sends. Fastrack has its own setting.") }
         }
+        SystemTile()
         Tile { Head("Home screen"); Small("Choose which cards you see. Some appear only when there is something to show."); Wrap { HOME_CARDS.forEach { h -> val on = h !in Store.hidden; Choice(h, on) { Store.show(h, !on) } } } }
         Tile { Head("Privacy"); Toggle("Lock FS1 X", "Asks for your phone’s fingerprint, PIN or pattern when you open FS1 X, and hides it in the list of recent apps. Notifications and the widget still show.", Store.locked) { if (it && !Gate.possible(c)) c.toast("Set a screen lock on your phone first") else Store.lock(it) } }
         Tile { Head("Phone permissions"); Wrap {

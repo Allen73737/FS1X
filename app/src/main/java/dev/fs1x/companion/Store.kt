@@ -127,6 +127,8 @@ object Store {
     var focusEnds by mutableLongStateOf(0L); private set
     /** True when FS1 X asks for the phone's screen lock. */
     var locked by mutableStateOf(false); private set
+    /** Phone apps the owner put on the Home screen, by package name. They belong to this phone, so a backup leaves them out. */
+    var pinned by mutableStateOf(listOf<String>()); private set
     /** Cards the owner took off the Home screen. */
     var hidden by mutableStateOf(setOf<String>()); private set
     /** The number puzzle: its 16 fields, the points now and the most points ever. */
@@ -156,6 +158,7 @@ object Store {
         missions.fill("missions") { Mission(it.getLong("id"), it.getString("name"), it.getInt("minutes").coerceIn(1, 180), it.optBoolean("silence"), it.optString("sound")) }
         tips = tipsIn("tips"); settled = p.getStringSet("settled", emptySet())!!.toSet()
         lessonLead = p.getInt("lessonLead", 0); budget = p.getLong("budget", 0); sign = p.getString("sign", "₹")!!
+        pinned = p.getString("pinned", "")!!.split('\n').filter { it.isNotEmpty() }
         focusDays = numbers("focusDays"); locked = p.getBoolean("locked", false); hidden = p.getStringSet("hidden", emptySet())!!.toSet()
         board = p.getString("board", "")!!.split(',').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 16 }.orEmpty(); boardScore = if (board.isEmpty()) 0 else p.getInt("boardScore", 0); best = p.getInt("best", 0)
         summaries.fill("summaries") { Summary(it.getString("app"), it.getString("who"), it.getString("text"), it.getLong("at")) }
@@ -201,6 +204,7 @@ object Store {
         battery = pc; batteryAt = at; p.edit().putInt("battery", pc).putLong("batteryAt", at).apply(); addLevel(Level(at, pc)); HomeWidget.refresh(app)
     }
     fun lock(on: Boolean) { locked = on; flag("locked", on) }
+    fun pin(pkg: String) { pinned = if (pkg in pinned) pinned - pkg else pinned + pkg; p.edit().putString("pinned", pinned.joinToString("\n")).apply() }
     fun show(card: String, on: Boolean) { hidden = if (on) hidden - card else hidden + card; p.edit().putStringSet("hidden", hidden).apply() }
     fun keepBoard(b: List<Int>, score: Int) { board = b; boardScore = score; best = maxOf(best, score); p.edit().putString("board", b.joinToString(",")).putInt("boardScore", score).putInt("best", best).apply() }
     /** Keeps a reading when it changed or an hour has passed, for two weeks. */

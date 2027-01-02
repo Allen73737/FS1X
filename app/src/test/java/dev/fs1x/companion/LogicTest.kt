@@ -37,6 +37,22 @@ class LogicTest {
         assertFalse(WristRules.passes("for example", true, always, never)); assertTrue(WristRules.passes("learn C++ now", true, always, never)); assertTrue(WristRules.passes("hello", false, emptyList(), emptyList())); assertFalse(WristRules.passes("hello", true, emptyList(), emptyList()))
         assertTrue(WristRules.ringing("call", 1, false)); assertTrue(WristRules.ringing("call", 0, true)); assertFalse(WristRules.ringing("call", 2, true)); assertFalse(WristRules.ringing("call", 0, false)); assertFalse(WristRules.ringing("msg", 1, true)); assertFalse(WristRules.ringing(null, 1, true))
     }
+    @Test fun screenTimeAddsUp() {
+        fun on(p: String, t: Long) = ScreenTime.Seen(p, true, t)
+        fun off(p: String, t: Long) = ScreenTime.Seen(p, false, t)
+        assertEquals(mapOf("a" to 30L, "b" to 20L), ScreenTime.totals(listOf(on("a", 10), off("a", 20), on("b", 20), off("b", 40), on("a", 80)), 0, 100))
+        assertEquals("open since midnight", mapOf("a" to 15L), ScreenTime.totals(listOf(off("a", 15)), 0, 100))
+        assertEquals("stops when the screen goes dark", mapOf("a" to 5L), ScreenTime.totals(listOf(on("a", 10), off("", 15), off("a", 60)), 0, 100))
+        assertEquals("a late goodbye from the last app is ignored", mapOf("a" to 10L, "b" to 80L), ScreenTime.totals(listOf(on("a", 10), on("b", 20), off("a", 25)), 0, 100))
+        assertTrue(ScreenTime.totals(emptyList(), 0, 100).isEmpty()); assertEquals("1 h 5 min", ScreenTime.text(65 * 60_000L)); assertEquals("under a minute", ScreenTime.text(59_000))
+    }
+    @Test fun phoneAppsAreFoundByName() {
+        val l = listOf("Camera Pro", "Camera", "WhatsApp").map { PhoneApp(it, it, it) }
+        assertEquals("Camera", PhoneApps.named("camera", l)!!.name); assertEquals("WhatsApp", PhoneApps.named("whats", l)!!.name); assertNull(PhoneApps.named("app", l)); assertNull(PhoneApps.named(" ", l))
+    }
+    @Test fun inboxLeavesOutWhatIsNotAMessage() {
+        assertTrue(Inbox.shows(0, false, "Meera", "Hi")); assertFalse(Inbox.shows(0, true, "Meera", "Hi")); assertFalse(Inbox.shows(0x200, false, "3 chats", "")); assertFalse(Inbox.shows(0x2, false, "Playing", "")); assertFalse(Inbox.shows(0, false, " ", ""))
+    }
     @Test fun photoNamesAreSafe() {
         val f = Face(photo = "1767000000000", dim = .5f); assertEquals(f, Face.clean(f.json())); assertEquals("", Face.clean(JSONObject("""{"photo":"../../store"}""")).photo)
         assertEquals("", Face.clean(JSONObject("""{"photo":""}"""), f).photo); assertEquals(f.photo, Face.clean(JSONObject("""{"lines":3}"""), f).photo); assertFalse(Face().json().has("photo")); assertEquals("", f.alwaysOn().photo)

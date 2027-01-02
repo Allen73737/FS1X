@@ -128,11 +128,15 @@ object MessageRules {
     fun long(text: String) = text.length > 90
 }
 
-/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. With calls on, it also reads who is calling. */
+/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. With calls on, it also reads who is calling. Inbox shows all of them, but only on the screen and only while it is open. */
 class MessageListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val waiting = HashMap<String, Job>()
     private val shown = HashMap<String, Int>()
+
+    companion object { /** The running listener, while Android has it connected. */ var live: MessageListener? = null; private set }
+    override fun onListenerConnected() { live = this }
+    override fun onListenerDisconnected() { live = null }
 
     private val rung = HashSet<String>()
     private fun call(n: StatusBarNotification) {
@@ -174,7 +178,7 @@ class MessageListener : NotificationListenerService() {
         }
     }
     override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key); rung.remove(n.key) }
-    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+    override fun onDestroy() { if (live === this) live = null; scope.cancel(); super.onDestroy() }
 }
 
 /** Simple spoken commands that run at once, without AI. */

@@ -48,7 +48,7 @@ object Chat {
         is Quick.AddTo -> { val l = list(q.list); Store.addTask(l, q.text); "Added to $l: ${q.text}." }
         is Quick.ReadList -> { val l = list(q.list); if (Store.tasks.none { it.list == l }) null else Store.tasks.filter { it.list == l && !it.done }.let { if (it.isEmpty()) "Everything on $l is done." else "$l: " + it.joinToString(", ") { t -> t.text } + "." } }
         is Quick.Until -> Store.events.firstOrNull { it.name.equals(q.name, true) || it.name.contains(q.name, true) }?.let { "${it.name}: ${away(it.next(Store.day()) - Store.day()).lowercase()}." }
-        is Quick.Open -> APP_NAMES.firstOrNull { it.equals(q.name, true) }?.let { Route.app = it; "Opening $it." }
+        is Quick.Open -> APP_NAMES.firstOrNull { it.equals(q.name, true) }?.let { Route.app = it; "Opening $it." } ?: PhoneApps.named(q.name)?.let { PhoneApps.open(c, it); "Opening ${it.name}." }
         is Quick.Spent -> { val k = Money.kind(q.on); Store.spend(q.amount, k, q.on); "Added ${Money.show(q.amount)} for ${q.on}, under $k." }
         Quick.MonthSpent -> "${Money.show(Money.month(Store.spends, java.time.YearMonth.now()).sumOf { it.amount })} so far this month."
         Quick.NextClass -> java.time.LocalDateTime.now().let { now -> Lessons.starts(Store.lessons, now).firstOrNull()?.let { (l, t) -> "${l.name}, ${if (t.toLocalDate() == now.toLocalDate()) "today" else dayName(l.day, java.time.format.TextStyle.FULL)} at ${minuteText(l.from)}" + (if (l.place.isEmpty()) "." else ", ${l.place}.") } ?: "Your timetable is empty. Add classes under Apps, Timetable." }

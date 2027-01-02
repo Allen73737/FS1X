@@ -35,6 +35,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.util.*
 
 class MainActivity : ComponentActivity() {
@@ -53,15 +56,21 @@ class MainActivity : ComponentActivity() {
     /** Text shared from another app, or the part of FS1 X a shortcut opens. */
     private fun take(i: Intent?) {
         if (i == null || i.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+        if (i.hasCategory(Intent.CATEGORY_HOME)) Route.app = "Home"
+        if (i.action == Intent.ACTION_ASSIST) Route.app = "Assistant"
+        // Text picked in another app, from the menu Android shows above it.
+        if (i.action == Intent.ACTION_PROCESS_TEXT) i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
         if (i.action == Intent.ACTION_SEND) i.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(6000)?.let { Route.shared = it }
         i.getStringExtra("open")?.let { Route.app = it }
     }
     /** Joins the watch again when the owner turns Bluetooth back on. */
     private val radio = object : BroadcastReceiver() { override fun onReceive(c: Context, i: Intent) { if (i.getIntExtra(android.bluetooth.BluetoothAdapter.EXTRA_STATE, 0) == android.bluetooth.BluetoothAdapter.STATE_ON) WatchLink.shown(c, true) } }
-    override fun onStart() { super.onStart(); Gate.back(this); WatchLink.shown(this, true); registerReceiver(radio, IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) }
-    override fun onStop() { unregisterReceiver(radio); WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
+    /** As the home screen, FS1 X can be open twice: once behind the Home button and once from its icon. The watch is let go only when neither is on the screen. */
+    private companion object { var visible = 0 }
+    override fun onStart() { super.onStart(); visible++; PhoneHome.look(this); CoroutineScope(Dispatchers.Main).launch { PhoneApps.load(applicationContext) }; Gate.back(this); WatchLink.shown(this, true); registerReceiver(radio, IntentFilter(android.bluetooth.BluetoothAdapter.ACTION_STATE_CHANGED)) }
+    override fun onStop() { unregisterReceiver(radio); if (--visible == 0) WatchLink.shown(this, false); if (Gate.open && !isChangingConfigurations) Gate.away(); super.onStop() }
     fun speak(t: String) { if (voiceReady) voice?.speak(t.take(TextToSpeech.getMaxSpeechInputLength() - 1), TextToSpeech.QUEUE_FLUSH, null, "fs1x") else toast("Spoken replies aren’t available on this phone") }
-    override fun onDestroy() { voice?.shutdown(); if (isFinishing) WatchLink.close(); super.onDestroy() }
+    override fun onDestroy() { voice?.shutdown(); if (isFinishing && visible == 0) WatchLink.close(); super.onDestroy() }
 }
 
 fun Context.toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
@@ -82,7 +91,8 @@ private const val SETTINGS = 5
     var greet by rememberSaveable { mutableStateOf(!Store.welcomed) }
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val working = Chat.busy || WatchLink.state == Link.Connecting || WatchLink.faceSent != null
-    LaunchedEffect(Route.app) { when (Route.app) { "" -> {}; "Assistant" -> { settings = false; tab = 2; Route.app = "" }; "Messages" -> { settings = false; tab = 1; Route.app = "" }; else -> { settings = false; tab = 3 } } }
+    LaunchedEffect(Route.app) { when (Route.app) { "" -> {}; "Home" -> { settings = false; tab = 0; Route.app = "" }; "Assistant" -> { settings = false; tab = 2; Route.app = "" }; "Messages" -> { settings = false; tab = 1; Route.app = "" }; else -> { settings = false; tab = 3 } } }
+    BackHandler(PhoneHome.chosen) { } // there is nothing behind a home screen
     BackHandler(settings || tab != 0) { if (settings) settings = false else tab = 0 }
     // A locked app also keeps its words from screen readers.
     Box(Modifier.fillMaxSize().background(Night)) {

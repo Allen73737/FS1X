@@ -123,9 +123,11 @@ object Finder {
 }
 @Composable fun SearchTool(back: @Composable () -> Unit) {
     var q by rememberSaveable { mutableStateOf("") }; val hits = remember(q) { Finder.all(q) }
-    Page("Search", "Everything in FS1 X, on this phone only", back) {
+    Page("Search", "FS1 X and your phone’s apps, on this phone only", back) {
         Input(q, "What are you looking for?") { q = it.take(80) }
-        if (q.isNotBlank() && hits.isEmpty()) Small("Nothing found. Try fewer words.")
+        val apps = if (q.isBlank()) emptyList() else PhoneApps.all.filter { Finder.has(it.name, Finder.words(q)) }.take(4)
+        if (apps.isNotEmpty()) Tile { Head("On your phone"); Row(Modifier.fillMaxWidth()) { apps.forEach { key(it.pkg, it.cls) { PhoneAppIcon(it, Modifier.weight(1f)) } }; repeat(4 - apps.size) { Spacer(Modifier.weight(1f)) } } }
+        if (q.isNotBlank() && hits.isEmpty() && apps.isEmpty()) Small("Nothing found. Try fewer words.")
         hits.forEachIndexed { i, h -> key(i, h) { Tile(onClick = { Route.app = h.app }) { Text(h.text, maxLines = 3, overflow = TextOverflow.Ellipsis); Small(h.app) } } }
     }
 }

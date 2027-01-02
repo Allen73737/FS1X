@@ -53,6 +53,7 @@ private class Opening(private val part: Float, private val from: Offset) : Shape
 private class AppIcon(val name: String, val icon: String)
 private val DAY = listOf(AppIcon("Notes", "pen"), AppIcon("Reminders", "bell"), AppIcon("Lists", "check"), AppIcon("Timetable", "table"), AppIcon("Countdowns", "flag"), AppIcon("Journal", "book"), AppIcon("Money", "coin"), AppIcon("Weather", "cloud"), AppIcon("Briefing", "cal"), AppIcon("Promises", "send"), AppIcon("People", "face"), AppIcon("Look back", "prev"))
 private val GROUPS = listOf("Your day" to DAY,
+    "Your phone" to listOf(AppIcon("Phone apps", "grid"), AppIcon("Inbox", "bell"), AppIcon("Controls", "set"), AppIcon("Screen time", "time")),
     "Move and rest" to listOf(AppIcon("Workout", "run"), AppIcon("Intervals", "again"), AppIcon("Trends", "step"), AppIcon("Habits", "rings"), AppIcon("Nudges", "drop"), AppIcon("Weekly report", "chart"), AppIcon("Focus", "moon"), AppIcon("Coach", "spark"), AppIcon("Missions", "bolt"), AppIcon("Quests", "flag"), AppIcon("Year in light", "sun"), AppIcon("Breathe", "wave"), AppIcon("Sounds", "vol")),
     "Learn and play" to listOf(AppIcon("Flashcards", "cards"), AppIcon("Translator", "globe"), AppIcon("AI Eyes", "eye"), AppIcon("My apps", "grid"), AppIcon("Watch faces", "watch2"), AppIcon("Merge", "plus"), AppIcon("Practice", "mic"), AppIcon("Prompter", "play")),
     "Tools" to listOf(AppIcon("Clock", "time"), AppIcon("Calculator", "calc"), AppIcon("Converter", "swap"), AppIcon("Compass", "compass"), AppIcon("Decide", "dice"), AppIcon("Music", "note"), AppIcon("Search", "search"), AppIcon("Way out", "phone")))
@@ -91,6 +92,7 @@ val APP_NAMES = GROUPS.flatMap { it.second }.map { it.name }
                     "Lists" -> ListsTool(back); "Countdowns" -> CountdownsTool(back); "Journal" -> JournalTool(back); "Timetable" -> TimetableTool(back); "Flashcards" -> CardsTool(back); "Money" -> MoneyTool(back); "Nudges" -> NudgesTool(back); "Weekly report" -> ReportTool(back); "Sounds" -> SoundsTool(back); "Merge" -> MergeTool(back)
                     "Intervals" -> IntervalsTool(back); "Compass" -> CompassTool(back); "Converter" -> ConvertTool(back); "Decide" -> DecideTool(back); "Search" -> SearchTool(back); "Promises" -> PromisesTool(back); "People" -> PeopleTool(back); "Look back" -> PastTool(back)
                     "Coach" -> CoachTool(back); "Missions" -> MissionsTool(back); "Quests" -> QuestsTool(back); "Year in light" -> YearTool(back); "Practice" -> PracticeTool(back); "Prompter" -> PrompterTool(back); "Way out" -> WayOutTool(back)
+                    "Phone apps" -> PhoneAppsTool(back); "Inbox" -> InboxTool(back); "Controls" -> ControlsTool(back); "Screen time" -> ScreenTimeTool(back)
                 }
             }
         }
