@@ -373,7 +373,7 @@ The watch plays at most five pictures a second, so a face on the watch can never
 
 ## Settings on the watch
 
-Worked out on 2 January 2027 from our two recordings and the Fastrack app's code. FS1 X sends none of these. The owner has not approved them yet.
+Worked out on 2 January 2027 from our two recordings and the Fastrack app's code. On that day the owner approved the three clock commands and the seven questions, and FS1 X 2.8 can send them. Nothing else here is approved. None has been sent by FS1 X yet.
 
 Sent by Fastrack to this watch on 31 December 2026, each repeated back by the watch (Seen):
 

@@ -14,7 +14,7 @@ object Chat {
     var council by mutableStateOf(false)
 
     private fun context(c: Context): String = buildString {
-        append("You are the assistant in FS1 X, a smartwatch companion app. Answer in plain, friendly words, in at most 60 words unless asked for more. ")
+        append("You are the assistant in FS1 X, a smartwatch companion app. Answer in plain, friendly words, in at most ${if (Store.wristAnswers && Store.direct) "25 words, because the answer is shown on a small watch" else "60 words unless asked for more"}. ")
         append("You cannot send messages, make calls, pay or read health data. Never diagnose medical problems. ${Ai.DATA_RULE}\nNow: ${dayClock(System.currentTimeMillis())}.")
         if (Store.useNotes && Store.notes.isNotEmpty()) append("\nThe user's saved notes:\n" + Store.notes.take(80).joinToString("\n") { "- [${dayClock(it.id)}] ${it.text.take(400)}" })
         if (Store.useCalendar) Agenda.today(c).takeIf { it.isNotEmpty() }?.let { l -> append("\nToday's calendar:\n" + l.joinToString("\n") { "- ${clock(it.first)} ${it.second}" }) }
@@ -34,7 +34,9 @@ object Chat {
             val history = messages.filter { it.from != "FS1 X" && it.from != "error" }.takeLast(if (council) 1 else 12)
             val answers = coroutineScope { who.map { p -> async { p to try { Ai.ask(c, context(c), history, image, p) to true } catch (e: AiError) { e.message!! to false } } }.awaitAll() }
             answers.forEach { (p, a) -> messages.add(Msg(false, a.first, if (a.second) p.title else "error")) }
-            return answers.firstOrNull { it.second.second }?.second?.first
+            val best = answers.firstOrNull { it.second.second }
+            if (best != null && Store.wristAnswers && Store.direct) WatchLink.notify(c, Store.model(best.first).substringAfterLast('/').take(24), best.second.first)
+            return best?.second?.first
         } finally { busy = false }
     }
     private fun reply(t: String, from: String): String { messages.add(Msg(false, t, from)); return t }

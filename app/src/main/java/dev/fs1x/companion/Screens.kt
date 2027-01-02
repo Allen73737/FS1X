@@ -45,7 +45,7 @@ import java.util.*
     val c = LocalContext.current; var picking by rememberSaveable { mutableStateOf(false) }
     var access by remember { mutableStateOf(true) }
     LaunchedEffect(Unit) { while (true) { access = c.packageName in NotificationManagerCompat.getEnabledListenerPackages(c); delay(1500) } }
-    if (picking) { BackHandler { picking = false }; AppPicker { picking = false }; return }
+    if (picking) { BackHandler { picking = false }; AppPicker({ it in Store.apps }, Store::toggleApp) { picking = false }; return }
     Page("Messages", "Long messages, shortened for your wrist") {
         Tile {
             Toggle("Summarise messages", "The text of long messages from the apps you choose is sent to ${Store.provider.title}. Messages that mention codes or passwords are skipped.", Store.summariesOn) { Store.summaries(it) }
@@ -62,7 +62,7 @@ import java.util.*
         if (Store.summaries.isNotEmpty()) Quiet("Clear summaries") { Store.clearSummaries() }
     }
 }
-@Composable fun AppPicker(done: () -> Unit) {
+@Composable fun AppPicker(on: (String) -> Boolean, flip: (String) -> Unit, done: () -> Unit) {
     val c = LocalContext.current; var find by remember { mutableStateOf("") }
     var all by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     LaunchedEffect(Unit) { all = withContext(Dispatchers.IO) { val pm = c.packageManager
@@ -70,7 +70,7 @@ import java.util.*
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp).padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) { Round("back", "Back", done); Text("Choose apps", Modifier.padding(start = 12.dp), style = MaterialTheme.typography.headlineMedium) }
         Input(find, "Find an app") { find = it }
-        LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) { items(all.filter { it.second.contains(find, true) }, { it.first }) { (p, n) -> Toggle(n, null, p in Store.apps) { Store.toggleApp(p) } } }
+        LazyColumn(contentPadding = PaddingValues(bottom = 150.dp)) { items(all.filter { it.second.contains(find, true) }, { it.first }) { (p, n) -> Toggle(n, null, on(p)) { flip(p) } } }
     }
 }
 
@@ -246,8 +246,8 @@ fun points(text: String) = text.lines().mapNotNull { Regex("^\\s*(?:[-*•]|\\d{
             Quiet("Notifications") { if (Build.VERSION.SDK_INT >= 33 && !Wrist.allowed(c)) notify.launch(Manifest.permission.POST_NOTIFICATIONS) else c.open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, c.packageName)) }
             Quiet("Notification access") { c.open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
             Quiet("App info") { c.open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + c.packageName))) } } }
-        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery and today’s readings, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X ${c.packageManager.getPackageInfo(c.packageName, 0).versionName}, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
-        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps and steps, but not your messages or AI keys. Anyone with the file can read it.")
+        Tile { Head("Watch log"); Small("FS1 X can ask your watch for its battery, today’s readings and its settings, set its clock, ask it to call out, show a message on it, and send it a face you choose. It changes nothing else on the watch."); SelectionContainer { Text(WatchLink.log.takeLast(12).joinToString("\n").ifEmpty { "Nothing yet" }, style = MaterialTheme.typography.bodySmall) }; if (WatchLink.log.isNotEmpty()) Quiet("Share log") { c.share("FS1 X ${c.packageManager.getPackageInfo(c.packageName, 0).versionName}, Android ${Build.VERSION.RELEASE}\n" + WatchLink.log.joinToString("\n")) } }
+        Tile { Head("Your data"); Small("Notes, summaries, faces and keys stay on this phone and are left out of phone backups. A backup file holds your notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps, steps and copies of the watch’s settings, but not your messages or AI keys. Anyone with the file can read it.")
             Wrap { Go("Save a backup") { save.launch("FS1X backup.json") }; Quiet("Restore a backup") { pick.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) } }; Quiet("Delete everything") { wipe = true } }
     }
     found?.let { text -> AlertDialog({ found = null }, { TextButton({ found = null; c.toast(if (Store.restore(text)) "Backup restored" else "That isn’t a complete FS1 X backup. Nothing was changed.") }) { Text("Restore") } }, dismissButton = { TextButton({ found = null }) { Text("Cancel") } }, title = { Text("Restore this backup?") }, text = { Text("It replaces your current notes, reminders, lists, countdowns, journal, timetable, flashcards, spending, nudges, faces, habits, workouts, small apps and step history.") }) }

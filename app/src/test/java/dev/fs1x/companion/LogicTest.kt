@@ -11,6 +11,17 @@ class LogicTest {
         for (bad in listOf("AT+RST", "AT+RES", "AT+OFF", "AT+SUT:1", "AT+BDQ:1", "at+gbs?", "AT+GBS? ", "AT+GBS?\u0000AT+RST", ""))
             assertThrows(IllegalArgumentException::class.java) { WatchProtocol.encode(bad) }
     }
+    @Test fun onlyTheApprovedClockCommands() {
+        val l = WatchProtocol.clock(1798658545, 330, true); assertEquals(listOf("AT+STZ:330", "AT+SUT:1798658545", "AT+SHM:24"), l); l.forEach { assertEquals(it.length + 1, WatchProtocol.encode(it).size) }
+        assertEquals("AT+SHM:12", WatchProtocol.clock(1798658545, 0, false)[2]); assertThrows(IllegalArgumentException::class.java) { WatchProtocol.clock(1798658545, -60, true) }
+        for (bad in listOf("AT+SHM:13", "AT+STZ:", "AT+STZ:-60", "AT+SUT:17986585450", "AT+SUT:1798658545\u0000AT+RST", "AT+STZ:330\n")) assertThrows(IllegalArgumentException::class.java) { WatchProtocol.encode(bad) }
+    }
+    /** The exact bytes the owner approved on 2 January 2027. */
+    @Test fun onlyTheSevenApprovedQuestions() {
+        val checks = mapOf(1 to "fd74", 3 to "fd72", 5 to "fd70", 6 to "fd6f", 7 to "fd6e", 8 to "fd6d", 9 to "fd6c"); assertEquals(checks.keys, WatchProtocol.SETTINGS.keys)
+        checks.forEach { (n, sum) -> assertEquals("ffff4247010002%02x".format(n) + "0".repeat(20) + sum, WatchProtocol.question(n).joinToString("") { "%02x".format(it) }) }
+        for (bad in listOf(0, 2, 4, 10, 0x50, 0x101)) assertThrows(IllegalArgumentException::class.java) { WatchProtocol.question(bad) }
+    }
     @Test fun rejoiningSlowsDown() { assertEquals(listOf(3, 10, 30, 60, 60), (0..4).map(Rejoin::wait)) }
     @Test fun batteryReplies() {
         assertEquals(93, WatchProtocol.battery("AT+GBS:93,0")); assertEquals(100, WatchProtocol.battery("AT+GBS:100"))
@@ -49,6 +60,13 @@ class LogicTest {
     @Test fun phoneAppsAreFoundByName() {
         val l = listOf("Camera Pro", "Camera", "WhatsApp").map { PhoneApp(it, it, it) }
         assertEquals("Camera", PhoneApps.named("camera", l)!!.name); assertEquals("WhatsApp", PhoneApps.named("whats", l)!!.name); assertNull(PhoneApps.named("app", l)); assertNull(PhoneApps.named(" ", l))
+    }
+    @Test fun liveCardsOnlySayWhatIsNew() {
+        fun card(t: String, at: Long) = WristLive.Sent(WristLive.shape(t), t, WristLive.near(t), at)
+        val a = card("300 m\nTurn left onto MG Road", 0); assertTrue(WristLive.worth(null, a)); assertFalse("only the distance moved", WristLive.worth(a, card("250 m\nTurn left onto MG Road", 20_000)))
+        val b = card("90\u00A0m\nTurn left onto MG Road", 40_000); assertTrue("nearly there", WristLive.worth(a, b)); assertFalse(WristLive.worth(b, card("40 m\nTurn left onto MG Road", 60_000)))
+        assertTrue("next turn", WristLive.worth(b, card("2 km\nTurn right onto NH 66", 70_000))); assertTrue(WristLive.worth(a, card("200 m\nTurn left onto MG Road", 300_000))); assertFalse(WristLive.worth(a, a.copy(at = 900_000)))
+        assertTrue(WristLive.near("300 ft")); assertFalse(WristLive.near("1,2 km")); assertTrue(WristLive.near("0.05 mi")); assertFalse("minutes are not metres", WristLive.near("5 min")); assertFalse(WristLive.near("Turn left"))
     }
     @Test fun inboxLeavesOutWhatIsNotAMessage() {
         assertTrue(Inbox.shows(0, false, "Meera", "Hi")); assertFalse(Inbox.shows(0, true, "Meera", "Hi")); assertFalse(Inbox.shows(0x200, false, "3 chats", "")); assertFalse(Inbox.shows(0x2, false, "Playing", "")); assertFalse(Inbox.shows(0, false, " ", ""))

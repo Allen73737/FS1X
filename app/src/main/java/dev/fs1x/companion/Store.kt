@@ -62,6 +62,8 @@ object Store {
     val nudges = mutableStateListOf<Nudge>()
     val people = mutableStateListOf<Person>()
     val missions = mutableStateListOf<Mission>()
+    /** Copies of the watch's own settings, oldest first. */
+    val points = mutableStateListOf<WatchPoint>()
     /** What the coach may say. */
     var tips by mutableStateOf(setOf<Tip>()); private set
     /** Promises the owner has dealt with. */
@@ -97,6 +99,10 @@ object Store {
     var calls by mutableStateOf(false); private set
     var alwaysWords by mutableStateOf(""); private set
     var neverWords by mutableStateOf(""); private set
+    /** Apps whose ongoing notification is shown on the wrist as short cards. */
+    var live by mutableStateOf(setOf<String>()); private set
+    /** AI answers also go to the watch. */
+    var wristAnswers by mutableStateOf(false); private set
     /** The owner connected and did not disconnect, so FS1 X joins the watch again when it is opened. */
     var keepLink = false; private set
     /** Steps by day (yyyy-MM-dd), only as read from the watch. */
@@ -156,6 +162,7 @@ object Store {
         nudges.fill("nudges") { Nudge(it.getInt("id").also { n -> require(n in Nudges.IDS) }, it.getString("text"), it.getInt("every").coerceIn(5, 1439), it.getInt("from").coerceIn(0, 1439), it.getInt("to").coerceIn(0, 1439), it.optBoolean("on", true)) }
         people.fill("people") { Person(it.getLong("id"), it.getString("name"), it.getJSONArray("facts").let { a -> (0 until a.length()).map { i -> a.getJSONArray(i).let { f -> f.getLong(0) to f.getString(1) } } }) }
         missions.fill("missions") { Mission(it.getLong("id"), it.getString("name"), it.getInt("minutes").coerceIn(1, 180), it.optBoolean("silence"), it.optString("sound")) }
+        points.fill("points") { j -> WatchPoint(j.getLong("at"), j.getJSONObject("replies").let { r -> r.keys().asSequence().associate { it.toInt() to r.getString(it) } }) }
         tips = tipsIn("tips"); settled = p.getStringSet("settled", emptySet())!!.toSet()
         lessonLead = p.getInt("lessonLead", 0); budget = p.getLong("budget", 0); sign = p.getString("sign", "₹")!!
         pinned = p.getString("pinned", "")!!.split('\n').filter { it.isNotEmpty() }
@@ -176,6 +183,7 @@ object Store {
         models = Provider.entries.associateWith { p.getString("model_" + it.name, "")!! }
         keys = Provider.entries.filter { Vault.has(app, it) }.toSet()
         summariesOn = p.getBoolean("summariesOn", false); toWrist = p.getBoolean("toWrist", true); direct = p.getBoolean("direct", false); keepLink = p.getBoolean("keepLink", false)
+        live = p.getStringSet("live", emptySet())!!.toSet(); wristAnswers = p.getBoolean("wristAnswers", false)
         calls = p.getBoolean("calls", false); alwaysWords = p.getString("alwaysWords", "")!!; neverWords = p.getString("neverWords", "")!!
         useNotes = p.getBoolean("useNotes", false); useCalendar = p.getBoolean("useCalendar", false); spoken = p.getBoolean("spoken", false)
         city = p.getString("city", "")!!; weather = p.getString("temp", "")!! to p.getString("sky", "")!!; weatherAt = p.getLong("skyAt", 0)
@@ -290,6 +298,8 @@ object Store {
     fun addMission(name: String, minutes: Int, silence: Boolean, sound: String) { missions.add(Mission(fresh(missions.map { it.id }), name.trim(), minutes, silence, sound)); saveMissions() }
     fun removeMission(m: Mission) { missions.removeAll { it.id == m.id }; saveMissions() }
     private fun saveMissions() = put("missions", missions.map { JSONObject().put("id", it.id).put("name", it.name).put("minutes", it.minutes).put("silence", it.silence).put("sound", it.sound) })
+    /** Keeps the first copy for good, and the newest five. The same settings again are not kept twice. */
+    fun addPoint(w: WatchPoint) { if (points.lastOrNull()?.replies == w.replies) return; points.add(w); while (points.size > 6) points.removeAt(1); put("points", points.map { x -> JSONObject().put("at", x.at).put("replies", JSONObject(x.replies.mapKeys { it.key.toString() })) }) }
     fun tip(t: Tip, on: Boolean) { tips = if (on) tips + t else tips - t; p.edit().putStringSet("tips", tips.map { it.name }.toSet()).apply(); Coach.set(app) }
     /** When the coach looks next, and at what. */
     var coachDue: Long get() = p.getLong("coachDue", 0); set(v) { p.edit().putLong("coachDue", v).apply() }
@@ -304,6 +314,8 @@ object Store {
     fun summaries(v: Boolean) { summariesOn = v; flag("summariesOn", v) }
     fun wrist(v: Boolean) { toWrist = v; flag("toWrist", v) }
     fun keepLink(v: Boolean) { keepLink = v; flag("keepLink", v) }
+    fun live(pkg: String) { live = if (pkg in live) live - pkg else live + pkg; p.edit().putStringSet("live", live).apply() }
+    fun wristAnswers(v: Boolean) { wristAnswers = v; flag("wristAnswers", v) }
     fun calls(v: Boolean) { calls = v; flag("calls", v) }
     fun always(s: String) { alwaysWords = s.take(400); p.edit().putString("alwaysWords", alwaysWords).apply() }
     fun never(s: String) { neverWords = s.take(400); p.edit().putString("neverWords", neverWords).apply() }
@@ -322,7 +334,7 @@ object Store {
         focusFrom = if (ends > 0) now else 0; focusEnds = ends; focusSilenced = silenced
         p.edit().putLong("focusFrom", focusFrom).putLong("focusEnds", ends).putBoolean("focusSilenced", silenced).apply()
     }
-    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions"); private val OBJECTS = listOf("days", "face", "focusDays")
+    private val LISTS = listOf("notes", "reminders", "faces", "habits", "workouts", "zones", "minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points"); private val OLDER = listOf("minis", "tasks", "events", "journal", "lessons", "cards", "spends", "nudges", "people", "missions", "points"); private val OBJECTS = listOf("days", "face", "focusDays")
     /** Everything worth moving to another phone. Message summaries and AI keys are left out on purpose. */
     fun backup(): String = JSONObject().put("fs1x", 1).put("goal", goal).put("budget", budget).put("sign", sign).put("lessonLead", lessonLead).also { j ->
         LISTS.forEach { k -> j.put(k, JSONArray(p.getString(k, "[]"))) }; OBJECTS.forEach { k -> j.put(k, JSONObject(p.getString(k, "{}")!!)) }
@@ -335,7 +347,7 @@ object Store {
         val old = backup(); val before = reminders.map { it.id } + nudges.map { it.id }
         fun write(l: Map<String, JSONArray>, o: Map<String, JSONObject>, g: Int) { p.edit().apply { l.forEach { (k, v) -> putString(k, v.toString()) }; o.forEach { (k, v) -> putString(k, v.toString()) }; putInt("goal", g.coerceIn(1000, 50_000)) }.apply(); read() }
         write(lists, objects, j.optInt("goal", 8000))
-        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges, people, missions).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size
+        val whole = listOf(notes, reminders, faces, habits, workouts, zones, minis, tasks, events, journal, lessons, cards, spends, nudges, people, missions, points).zip(LISTS).all { (now, k) -> now.size == lists.getValue(k).length() } && days.size == objects.getValue("days").length() && nudges.map { it.id }.distinct().size == nudges.size
         if (!whole) { val o = JSONObject(old); write(LISTS.associateWith(o::getJSONArray), OBJECTS.associateWith(o::getJSONObject), o.getInt("goal")); return false }
         before.forEach { Alarms.cancel(app, it) }
         limit(j.optLong("budget").coerceAtLeast(0)); currency(j.optString("sign", "₹").take(3)); warnLessons(j.optInt("lessonLead").coerceIn(0, 60)); nudges.forEach { Nudges.set(app, it) }

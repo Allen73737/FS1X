@@ -22,6 +22,18 @@ object WatchProtocol {
     /** Tells the watch a face is coming. Approved by the owner on 30 December 2026, together with the face blocks from FaceFile.checked. */
     const val FACE = "AT+SUM:20"
     private val ALLOWED = setOf(BATTERY, FIND, FACE)
+    /** Time zone in minutes ahead of UTC, the time in seconds, and the 12 or 24-hour clock. Approved by the owner on 2 January 2027. */
+    private val CLOCK = Regex("AT\\+(STZ:\\d{1,3}|SUT:\\d{10}|SHM:(12|24))")
+    /** The three clock commands in the order Fastrack sends them. Only zones from UTC eastwards, because no other was ever seen. */
+    fun clock(seconds: Long, zone: Int, full: Boolean): List<String> { require(zone in 0..840); return listOf("AT+STZ:$zone", "AT+SUT:$seconds", "AT+SHM:${if (full) 24 else 12}") }
+
+    /** Settings the watch may be asked for. The questions only read. Approved by the owner on 2 January 2027. */
+    val SETTINGS = linkedMapOf(0x01 to "Alarms", 0x03 to "Sitting reminder", 0x05 to "Drink water", 0x06 to "Do not disturb", 0x07 to "Heart checks", 0x08 to "Raise to wake", 0x09 to "Goals")
+    fun question(n: Int): ByteArray {
+        require(n in SETTINGS) { "Question is not on the allowlist" }
+        val b = ByteArray(20); listOf(0xFF, 0xFF, 0x42, 0x47, 1, 0, 2, n).forEachIndexed { i, v -> b[i] = v.toByte() }
+        val sum = b.sumOf { it.toInt() and 0xFF }.inv(); b[18] = (sum shr 8).toByte(); b[19] = sum.toByte(); return b
+    }
 
     /** The block number if this is the watch's answer to a face block, otherwise null. */
     fun faceBlock(v: ByteArray): Int? {
@@ -63,7 +75,7 @@ object WatchProtocol {
 
     /** Bytes for an allowed command. Anything else throws, so it can never reach the radio. */
     fun encode(command: String): ByteArray {
-        require(command in ALLOWED) { "Command is not on the allowlist" }
+        require(command in ALLOWED || CLOCK.matches(command)) { "Command is not on the allowlist" }
         return (command + "\u0000").toByteArray(Charsets.US_ASCII)
     }
 
@@ -107,7 +119,7 @@ object WatchLink {
     /** What happened to the last message for the watch. Never holds the message itself. */
     var noticeNote by mutableStateOf(""); private set
 
-    private class Notice(val title: String, val text: String, val at: Long)
+    private class Notice(val title: String, val text: String, val at: Long, val live: Boolean)
     private val notices = kotlin.collections.ArrayDeque<Notice>()
     private var parts = emptyList<ByteArray>(); private var part = 0; private var partTries = 0; private var misses = 0; private var quietUntil = 0L
     /** True when FS1 X connected by itself to deliver a message, so it also lets go by itself. */
@@ -124,7 +136,7 @@ object WatchLink {
     private var joiner = ReplyJoiner(WatchProtocol.TODAY_REPLY)
     private var dataReady = false
     private var packetSize = 23
-    private enum class Step { None, Asked, Blocks, Finishing, Note }
+    private enum class Step { None, Asked, Blocks, Finishing, Note, Clock, Read }
     private var step = Step.None
     private var blocks = emptyList<List<ByteArray>>()
     private var block = 0; private var piece = 0; private var tries = 0; private var heardStart = false; private var taken = false; private var installed = 0; private var test = false
@@ -163,10 +175,11 @@ object WatchLink {
     fun disconnect() { Store.keepLink(false); ui.removeCallbacks(retry); close() }
     fun close() { notices.clear(); if (gatt != null) { say("Connection closed"); fail("Not connected") } }
 
-    /** Shows a message on the watch, connecting first if needed. Call it on the main thread. */
-    fun notify(context: Context, title: String, text: String) {
+    /** Shows a message on the watch, connecting first if needed. Call it on the main thread. A [live] card takes the place of older ones still waiting, so directions never arrive late. */
+    fun notify(context: Context, title: String, text: String, live: Boolean = false) {
         app = context.applicationContext
-        notices.addLast(Notice(title, text, System.currentTimeMillis())); while (notices.size > 10) notices.removeFirst()
+        if (live) { val going = if (step == Step.Note) notices.firstOrNull() else null; notices.removeAll { it.live && it !== going } }
+        notices.addLast(Notice(title, text, System.currentTimeMillis(), live)); while (notices.size > 10) notices.removeFirst()
         misses = 0; noticeNote = "Sending a message to the watch…"; ui.removeCallbacks(letGo); again(0)
     }
     private fun again(wait: Long) { ui.removeCallbacks(pump); ui.postDelayed(pump, wait) }
@@ -198,6 +211,50 @@ object WatchLink {
         ui.removeCallbacks(noticeStuck); if (step != Step.Note) return
         step = Step.None; notices.removeFirstOrNull(); noticeNote = why; say(why)
         if (notices.isNotEmpty()) again(300) else if (byItself) { ui.removeCallbacks(letGo); ui.postDelayed(letGo, 10_000) }
+    }
+
+    /* Settings */
+    var settingsNote by mutableStateOf(""); private set
+    /** True while the clock is being set or the settings are being read. */
+    var busy by mutableStateOf(false); private set
+    private var turn = 0; private var full = true; private var sent = ""; private var answers = mapOf<Int, String>()
+    private val noSetting = Runnable { if (step == Step.Clock) endSettings("The watch didn’t confirm ${sent.take(6)}, so the clock may not be set.") else if (step == Step.Read) { turn++; nextQuestion() } }
+    private val begin = Runnable { beginSettings() }
+    private var next = Step.None
+    fun setClock(full: Boolean) { this.full = full; startSettings(Step.Clock) }
+    fun readSettings() = startSettings(Step.Read)
+    private fun startSettings(s: Step) {
+        if (busy) return
+        if (state != Link.Ready || !dataReady) { settingsNote = "Connect to your watch on Home first."; return }
+        busy = true; next = s; settingsNote = "Asking the watch…"; ui.postDelayed(begin, (quietUntil - System.currentTimeMillis()).coerceAtLeast(0)) // after the answers it still owes
+    }
+    private fun beginSettings() {
+        if (!busy || step == Step.Clock || step == Step.Read) return
+        if (step != Step.None) { endSettings("The watch is busy. Try again in a moment."); return }
+        step = next; turn = 0; answers = emptyMap(); ui.removeCallbacks(letGo); if (step == Step.Clock) nextClock() else nextQuestion()
+    }
+    private fun nextClock() {
+        val g = gatt ?: return; val now = System.currentTimeMillis(); val zone = TimeZone.getDefault().getOffset(now) / 60_000
+        if (zone !in 0..840) { endSettings("This time zone hasn’t been tested with your watch, so nothing was sent."); return }
+        val all = WatchProtocol.clock(now / 1000, zone, full); if (turn >= all.size) { endSettings("The watch took the time, ${clock(now)}. Check that it shows the same."); return }
+        sent = all[turn]; ui.removeCallbacks(noSetting); ui.postDelayed(noSetting, 8000)
+        if (!send(g, sent)) endSettings("Android couldn’t send the clock. Try again.")
+    }
+    private fun nextQuestion() {
+        val g = gatt ?: return; val n = WatchProtocol.SETTINGS.keys.elementAtOrNull(turn); ui.removeCallbacks(noSetting)
+        if (n == null) {
+            if (answers.isNotEmpty()) Store.addPoint(WatchPoint(System.currentTimeMillis(), answers))
+            endSettings(if (answers.isEmpty()) "The watch didn’t answer any of the questions." else "Saved ${answers.size} of ${WatchProtocol.SETTINGS.size} settings on this phone."); return
+        }
+        val c = g.getService(MAIN)?.getCharacteristic(DATA_TO_WATCH) ?: return endSettings("The watch isn’t answering.")
+        joiner = ReplyJoiner(0x8200 or n); c.value = WatchProtocol.question(n); c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+        settingsNote = "Reading ${turn + 1} of ${WatchProtocol.SETTINGS.size}…"; say("Asked for ${WatchProtocol.SETTINGS[n]}"); ui.postDelayed(noSetting, 5000)
+        if (!g.writeCharacteristic(c)) endSettings("Android couldn’t send the question. Try again.")
+    }
+    private fun endSettings(why: String) {
+        ui.removeCallbacks(noSetting); ui.removeCallbacks(begin); if (!busy) return
+        if (step == Step.Clock || step == Step.Read) step = Step.None
+        busy = false; settingsNote = why; say(why); if (notices.isNotEmpty()) again(300)
     }
 
     fun askBattery() {
@@ -288,7 +345,7 @@ object WatchLink {
     }
     private fun endFace(ok: Boolean, why: String) {
         ui.removeCallbacks(faceStuck)
-        if (step == Step.None || step == Step.Note) return
+        if (step != Step.Asked && step != Step.Blocks && step != Step.Finishing) return
         step = Step.None; faceSent = null; faceNote = why; blocks = emptyList(); say(if (ok) "Face finished" else "Face stopped at block $block")
         if (ok && test) Store.proveFace()
         try { gatt?.requestConnectionPriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED) } catch (_: SecurityException) { }
@@ -349,6 +406,7 @@ object WatchLink {
         if (step == Step.Note && part >= parts.size && WatchProtocol.noticeTaken(v)) { misses = 0; endNotice("The watch took the last message."); return }
         WatchProtocol.faceBlock(v)?.let { blockTaken(it); return }
         val body = joiner.add(v) ?: return
+        if (step == Step.Read) { val n = WatchProtocol.SETTINGS.keys.elementAt(turn); say("Watch: ${WatchProtocol.SETTINGS[n]}, ${body.size} bytes"); answers = answers + (n to body.joinToString("") { "%02x".format(it) }); turn++; nextQuestion(); return }
         quietUntil = 0; if (notices.isNotEmpty()) again(200)
         ui.removeCallbacks(noReadings); say("Watch: readings, ${body.size} bytes, battery byte ${body.getOrNull(92)}, filled at " + body.indices.filter { body[it] != 0.toByte() }.joinToString(","))
         val r = Readings.decode(body)
@@ -358,6 +416,7 @@ object WatchLink {
         val transfer = Regex("AT\\+(SUM:\\d{1,3}|FSS:\\d{1,3},\\d{1,3})").matches(reply)
         if (!reply.startsWith("AT+FSS:23,")) say("Watch: " + if (transfer) reply else WatchProtocol.safeName(reply))
         if (transfer) { faceReply(reply); return }
+        if (step == Step.Clock && reply.startsWith(sent.take(6))) { if (reply == sent) { turn++; nextClock() } else endSettings("The watch answered ${sent.take(6)} differently, so the clock may not be set."); return }
         val pc = WatchProtocol.battery(reply) ?: return
         answered = true; ui.removeCallbacks(noAnswer); status = "Connected"; Store.setBattery(pc, System.currentTimeMillis())
     }
@@ -365,6 +424,7 @@ object WatchLink {
     private fun on(g: BluetoothGatt, r: () -> Unit) { ui.post { if (g === gatt) try { r() } catch (e: SecurityException) { fail("Allow Nearby devices for FS1 X in phone settings") } } }
     private fun fail(why: String) {
         endFace(false, "The connection was lost before the face was finished. Check that the watch still works, then try again.")
+        endSettings("The connection was lost before this was finished.")
         // A message that was fully sent is not sent again, so it can't show up twice.
         if (step == Step.Note) { step = Step.None; if (part >= parts.size) notices.removeFirstOrNull() }
         dataReady = false; packetSize = 23; quietUntil = 0

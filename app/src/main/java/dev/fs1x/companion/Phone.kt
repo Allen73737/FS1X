@@ -128,7 +128,7 @@ object MessageRules {
     fun long(text: String) = text.length > 90
 }
 
-/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. With calls on, it also reads who is calling. Inbox shows all of them, but only on the screen and only while it is open. */
+/** Reads notifications only from apps the owner picked, and only while summaries or sending to the watch are on. With calls on, it also reads who is calling. Live cards read the ongoing notification of the apps chosen for that. Inbox shows all of them, but only on the screen and only while it is open. */
 class MessageListener : NotificationListenerService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val waiting = HashMap<String, Job>()
@@ -148,8 +148,22 @@ class MessageListener : NotificationListenerService() {
         WatchLink.notify(this, "Incoming call", who.ifEmpty { "Unknown caller" })
     }
 
+    private val cards = HashMap<String, WristLive.Sent>()
+    private fun live(n: StatusBarNotification) {
+        val x = n.notification.extras; fun part(k: String) = x.getCharSequence(k)?.toString().orEmpty().trim().take(120)
+        val title = part(Notification.EXTRA_TITLE); val step = part(Notification.EXTRA_TEXT); val body = listOf(step, part(Notification.EXTRA_SUB_TEXT)).filter { it.isNotEmpty() }.joinToString("\n")
+        val all = "$title\n$body".trim(); if (all.isEmpty() || MessageRules.private(all)) return
+        val now = System.currentTimeMillis(); val old = cards[n.key]; val card = WristLive.Sent(WristLive.shape("$title\n$step"), all, WristLive.near("$title\n$step"), now)
+        waiting.remove(n.key)?.cancel(); if (!WristLive.worth(old, card)) return
+        val wait = if (old == null) 0 else old.at + WristLive.GAP - now
+        // Too soon after the last card: the newest one goes out when the pause is over.
+        if (wait > 0) { waiting[n.key] = scope.launch { delay(wait); live(n) }; return }
+        cards[n.key] = card; WristLive.last = all; WatchLink.notify(this, title, body, live = true)
+    }
+
     override fun onNotificationPosted(n: StatusBarNotification) {
         if (Store.calls && Store.direct && n.packageName != packageName && n.notification.category == Notification.CATEGORY_CALL) { call(n); return }
+        if (Store.direct && n.isOngoing && n.packageName in Store.live && n.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0) { live(n); return }
         if ((!Store.summariesOn && !Store.direct) || n.packageName == packageName || n.packageName !in Store.apps || n.isOngoing) return
         if (n.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
         val x = n.notification.extras
@@ -177,7 +191,7 @@ class MessageListener : NotificationListenerService() {
             }
         }
     }
-    override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key); rung.remove(n.key) }
+    override fun onNotificationRemoved(n: StatusBarNotification) { shown.remove(n.key); rung.remove(n.key); if (cards.remove(n.key) != null) waiting.remove(n.key)?.cancel() }
     override fun onDestroy() { if (live === this) live = null; scope.cancel(); super.onDestroy() }
 }
 
